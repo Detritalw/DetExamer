@@ -1,0 +1,95 @@
+/* 仪表 Instrument — app icon paint. Every icon is a keycap from the same panel:
+ * Braun-white plastic in light, graphite in dark. A lit top bevel, a 1px etched edge and a
+ * short side wall give it thickness; the glyph is printed (black / pale grey) and only its
+ * accent layer carries the app's signal colour — in dark it glows like an LED.
+ * Self-contained: no variables from instrument.css (icons.html renders it standalone).
+ */
+[data-icon-mode="instrument"] .app-icon { --ih: var(--t-instrument-h, var(--ih0)); --ic: var(--t-instrument-c, var(--ic0)); }
+[data-icon-mode="instrument"] .app-icon {
+  --u: calc(var(--icon-size, 48px) / 48);
+  border-radius: 20%;
+  background:
+    radial-gradient(110% 70% at 50% 0%, oklch(1 0 0 / .95), oklch(1 0 0 / 0) 70%),
+    linear-gradient(180deg, oklch(.985 .003 var(--ih)), oklch(.935 .006 var(--ih)));
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 oklch(1 0 0),
+    inset 0 calc(var(--u) * -2) calc(var(--u) * 2.5) oklch(.3 .01 var(--ih) / .12),
+    0 0 0 1px oklch(.25 .012 var(--ih) / .2),
+    0 calc(var(--u) * 1.6) 0 calc(var(--u) * .4) oklch(.74 .006 var(--ih)),
+    0 calc(var(--u) * 3) calc(var(--u) * 6) calc(var(--u) * -1) oklch(.25 .02 var(--ih) / .3);
+}
+[data-icon-mode="instrument"] .g-base { color: oklch(.23 .008 var(--ih)); }
+[data-icon-mode="instrument"] .g-accent { color: oklch(.63 calc(.19 * var(--ic)) var(--ih)); }
+
+/* Terminal: the black key on the white panel, green status LED. */
+[data-icon-mode="instrument"] .app-icon[data-tone="ink"] {
+  background:
+    radial-gradient(110% 70% at 50% 0%, oklch(1 0 0 / .14), oklch(1 0 0 / 0) 70%),
+    linear-gradient(180deg, oklch(.32 .008 var(--ih)), oklch(.22 .008 var(--ih)));
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 oklch(1 0 0 / .22),
+    inset 0 calc(var(--u) * -2) calc(var(--u) * 2.5) oklch(0 0 0 / .3),
+    0 0 0 1px oklch(.12 .008 var(--ih) / .8),
+    0 calc(var(--u) * 1.6) 0 calc(var(--u) * .4) oklch(.13 .006 var(--ih)),
+    0 calc(var(--u) * 3) calc(var(--u) * 6) calc(var(--u) * -1) oklch(.2 .02 var(--ih) / .35);
+}
+[data-icon-mode="instrument"] .app-icon[data-tone="ink"] .g-base { color: oklch(.95 .004 var(--ih)); }
+[data-icon-mode="instrument"] .app-icon[data-tone="ink"] .g-accent { color: oklch(.82 .19 148); filter: drop-shadow(0 0 calc(var(--u) * 2.5) oklch(.82 .19 148 / .6)); }
+
+/* Settings: a grey function key; print stays monochrome. */
+[data-icon-mode="instrument"] .app-icon[data-tone="neutral"] {
+  background:
+    radial-gradient(110% 70% at 50% 0%, oklch(1 0 0 / .55), oklch(1 0 0 / 0) 70%),
+    linear-gradient(180deg, oklch(.86 .006 var(--ih)), oklch(.79 .008 var(--ih)));
+}
+[data-icon-mode="instrument"] .app-icon[data-tone="neutral"] .g-base { color: oklch(.25 .01 var(--ih)); }
+[data-icon-mode="instrument"] .app-icon[data-tone="neutral"] .g-accent { color: oklch(.97 .004 var(--ih)); }
+
+/* Launcher: four printed signal colours. */
+[data-icon-mode="instrument"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(1) { color: oklch(.58 .17 258); }
+[data-icon-mode="instrument"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(2) { color: oklch(.66 .19 35); }
+[data-icon-mode="instrument"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(1) { color: oklch(.78 .16 82); }
+[data-icon-mode="instrument"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(2) { color: oklch(.64 .15 160); }
+
+/* ---------- Dark: graphite keycaps, pale print, glowing accent ---------- */
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon {
+  background:
+    radial-gradient(110% 70% at 50% 0%, oklch(1 0 0 / .1), oklch(1 0 0 / 0) 70%),
+    linear-gradient(180deg, oklch(.33 .007 var(--ih)), oklch(.255 .007 var(--ih)));
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 oklch(1 0 0 / .17),
+    inset 0 calc(var(--u) * -2) calc(var(--u) * 2.5) oklch(0 0 0 / .28),
+    0 0 0 1px oklch(0 0 0 / .72),
+    0 calc(var(--u) * 1.6) 0 calc(var(--u) * .4) oklch(.11 .005 var(--ih)),
+    0 calc(var(--u) * 3) calc(var(--u) * 7) calc(var(--u) * -1) oklch(0 0 0 / .6);
+}
+[data-icon-mode="instrument"][data-theme="dark"] .g-base { color: oklch(.91 .006 var(--ih)); }
+[data-icon-mode="instrument"][data-theme="dark"] .g-accent {
+  color: oklch(.78 calc(.18 * var(--ic)) var(--ih));
+  filter: drop-shadow(0 0 calc(var(--u) * 2.5) oklch(.78 calc(.18 * var(--ic)) var(--ih) / .55));
+}
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="ink"] {
+  background:
+    radial-gradient(110% 70% at 50% 0%, oklch(1 0 0 / .07), oklch(1 0 0 / 0) 70%),
+    linear-gradient(180deg, oklch(.2 .008 var(--ih)), oklch(.14 .008 var(--ih)));
+  box-shadow:
+    inset 0 calc(var(--u) * 1) 0 oklch(1 0 0 / .13),
+    inset 0 0 0 1px oklch(1 0 0 / .05),
+    0 0 0 1px oklch(0 0 0 / .8),
+    0 calc(var(--u) * 1.6) 0 calc(var(--u) * .4) oklch(.07 .005 var(--ih)),
+    0 calc(var(--u) * 3) calc(var(--u) * 7) calc(var(--u) * -1) oklch(0 0 0 / .6);
+}
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="ink"] .g-base { color: oklch(.93 .005 var(--ih)); }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="ink"] .g-accent { color: oklch(.84 .19 148); filter: drop-shadow(0 0 calc(var(--u) * 3) oklch(.84 .19 148 / .65)); }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="neutral"] {
+  background:
+    radial-gradient(110% 70% at 50% 0%, oklch(1 0 0 / .14), oklch(1 0 0 / 0) 70%),
+    linear-gradient(180deg, oklch(.47 .007 var(--ih)), oklch(.38 .008 var(--ih)));
+}
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="neutral"] .g-base { color: oklch(.95 .004 var(--ih)); }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="neutral"] .g-accent { color: oklch(.62 .008 var(--ih)); filter: none; }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-accent { filter: none; }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(1) { color: oklch(.72 .15 258); }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(2) { color: oklch(.74 .17 35); }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(1) { color: oklch(.84 .15 82); }
+[data-icon-mode="instrument"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(2) { color: oklch(.76 .15 160); }

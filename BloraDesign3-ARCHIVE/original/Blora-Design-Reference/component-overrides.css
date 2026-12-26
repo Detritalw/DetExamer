@@ -1,0 +1,12 @@
+/* EDIT HERE for component rules. This file loads last.
+ * Existing product classes are preserved:
+ * .topbar .app-window .window-titlebar .view-tabs .view-tab
+ * .resource-sidebar .resource-main .styled-select-trigger
+ * .styled-select-popover .styled-select-option .context-menu
+ * .window-dialog .app-toast .launcher .dock-backdrop
+ *
+ * Avoid .lab-* selectors: they belong to the preview scaffolding.
+ * Keep hover, active, focus-visible, disabled, and reduced-motion states.
+ * Do not fade/filter app icons; the approved dark artwork is supplied.
+ * No native select, no imitation VS Code workbench.
+ */

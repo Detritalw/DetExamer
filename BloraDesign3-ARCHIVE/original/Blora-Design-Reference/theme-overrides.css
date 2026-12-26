@@ -1,0 +1,18 @@
+/* EDIT HERE FIRST. Real Blora semantic variables; loaded after baseline.css.
+ * Intentionally empty: initial preview uses the current product appearance.
+ *
+ * Common real tokens:
+ * --primary, --on-primary, --primary-container, --focus-ring
+ * --surface, --surface-container, --outline-variant, --on-surface
+ * --work-surface, --work-panel, --work-control, --work-border
+ * --work-text, --work-muted
+ * --glass-face, --glass-window, --glass-menu, --glass-sidebar
+ * --glass-edge, --glass-reflection, --dock-surface, --dock-edge
+ * --window-shadow, --window-shadow-focus, --menu-shadow
+ * --shape-xs/sm/md/lg/xl/full, --motion-fast, --motion-standard
+ *
+ * Use :root, :root[data-theme="dark"], :root[data-translucency="on"],
+ * :root[data-theme="dark"][data-translucency="on"], and palette selectors.
+ * Theme, palette, and material are independent controls.
+ * Full contract and renderer limits: INTEGRATION.md.
+ */

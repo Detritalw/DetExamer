@@ -1,0 +1,33 @@
+/* App icon structure shared by every mode. Painting lives in skins/<name>/icons.css, one
+ * recipe per icon mode, scoped by an ancestor [data-icon-mode] (+ [data-theme]) so modes can
+ * be shown side by side. Size comes from --icon-size; recipes scale with calc(var(--u) * k).
+ * --ih / --ic default to the app's own colour (--ih0 / --ic0, set by icons.js); a recipe
+ * re-resolves them through its --t-<mode>-h / -c tuning hooks.
+ */
+@layer blora-structure {
+  .app-icon { --ih: var(--ih0); --ic: var(--ic0); position: relative; display: inline-grid; place-items: center; flex: none; width: var(--icon-size, 48px); height: var(--icon-size, 48px); border-radius: 23%; isolation: isolate; vertical-align: middle; container-type: size; }
+  /* Optical size: under 28px line strokes thicken so they keep their weight next to fills. */
+  @container (max-width: 27px) { .app-glyph .s { stroke-width: 5.2; } }
+  .app-icon > .app-glyph { position: relative; z-index: 1; display: block; width: 100%; height: 100%; overflow: visible; }
+  .app-glyph g { fill: currentColor; stroke: none; }
+  .app-glyph .s { stroke: currentColor; }
+  .g-base { color: #fff; }
+  .g-accent { color: #fff8; }
+
+  /* Layered plates (icons.js PLATES): hidden unless a mode opts in by hiding .flat instead.
+   * The mode sets --c1…--c3 (layer colours, back to front; --cNt the lit top of each shape),
+   * --cm (marks), --cw (white material). */
+  .app-glyph .layered { display: none; }
+  .app-glyph .t1 { stop-color: var(--c1t, var(--c1)); } .app-glyph .b1 { stop-color: var(--c1); }
+  .app-glyph .t2 { stop-color: var(--c2t, var(--c2)); } .app-glyph .b2 { stop-color: var(--c2); }
+  .app-glyph .t3 { stop-color: var(--c3t, var(--c3)); } .app-glyph .b3 { stop-color: var(--c3); }
+  .app-glyph .Lm { fill: var(--cm); }
+  .app-glyph .layered .w { fill: var(--cw); }
+  .app-glyph .L1 .s { stroke: var(--c1); } .app-glyph .Lm .s { stroke: var(--cm); }
+  .app-glyph .layered .s.w { fill: none; stroke: var(--cw); }
+
+  /* "原图标" comparison mode: the previous PNG artwork, untouched (no filters). */
+  :root[data-icons="classic"] .app-icon { background: var(--classic-l) center / 100% 100% no-repeat !important; border: 0 !important; box-shadow: none !important; filter: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; outline: 0 !important; }
+  :root[data-icons="classic"][data-theme="dark"] .app-icon { background-image: var(--classic-d) !important; }
+  :root[data-icons="classic"] .app-icon > *, :root[data-icons="classic"] .app-icon::before, :root[data-icons="classic"] .app-icon::after { display: none !important; }
+}

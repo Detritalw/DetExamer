@@ -1,0 +1,322 @@
+/* 00 Refined — component layer. Product classes only; loads last.
+ * Hierarchy: glass frame (chrome + sidebar) → inset content sheet → controls.
+ * Radii nest concentrically: window 22 → sheet 14 → controls 8–9.
+ * Translucency off keeps the same geometry; only the material becomes solid.
+ */
+
+:root {
+  --sheet-inset: 6px;
+  --sheet-radius: 14px;
+  --sheet-edge: color-mix(in srgb, var(--work-text) 7%, transparent);
+  --sheet-shadow: 0 0 0 1px var(--sheet-edge), 0 1px 2px color-mix(in srgb, var(--work-text) 6%, transparent);
+  --raised-shadow: 0 0 0 .5px color-mix(in srgb, var(--on-surface) 10%, transparent), 0 1px 2px color-mix(in srgb, var(--on-surface) 12%, transparent);
+}
+:root[data-theme="dark"] {
+  --sheet-edge: color-mix(in srgb, #ffffff 7%, transparent);
+  --sheet-shadow: 0 0 0 1px var(--sheet-edge), 0 1px 3px #00000040;
+  --raised-shadow: inset 0 1px 0 color-mix(in srgb, var(--on-surface) 11%, transparent), 0 1px 2px #00000059;
+}
+
+/* ================= Material: topbar, windows, menus, dock ================= */
+:root .topbar {
+  background: var(--surface-low);
+  border: 1px solid var(--outline-variant);
+  box-shadow: var(--window-shadow);
+}
+:root[data-theme="dark"] .topbar { border-color: var(--dark-shell-edge); }
+:root[data-translucency="on"] .topbar {
+  background: var(--glass-face);
+  border-color: var(--glass-edge);
+  backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: inset 0 1px 0 var(--glass-reflection), var(--window-shadow);
+}
+:root[data-theme="dark"][data-translucency="on"] .topbar {
+  backdrop-filter: blur(20px) saturate(1.7) brightness(1.18);
+  box-shadow: inset 0 1px 0 var(--glass-reflection), var(--window-shadow);
+}
+:root .workspace-switch {
+  font-size: 12px;
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+:root[data-translucency="on"] .workspace-switch,
+:root[data-translucency="on"] .account-trigger {
+  background: color-mix(in srgb, var(--surface-lowest) 46%, transparent);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 var(--glass-reflection), 0 0 0 .5px color-mix(in srgb, var(--on-surface) 10%, transparent);
+}
+:root[data-theme="dark"][data-translucency="on"] :is(.workspace-switch, .account-trigger) {
+  background: color-mix(in srgb, var(--on-surface) 9%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--on-surface) 14%, transparent);
+}
+:root .workspace-switch:hover { background: color-mix(in srgb, var(--on-surface) 10%, transparent); }
+
+/* Window shell. Solid: tonal frame with a soft top bevel. Glass: see-through frame, lit top edge. */
+:root .app-window {
+  box-shadow: var(--window-shadow), inset 0 1px 0 color-mix(in srgb, var(--surface-lowest) 70%, transparent);
+  transition: box-shadow var(--motion-standard) var(--motion-easing), border-color var(--motion-standard) var(--motion-easing);
+}
+:root .app-window.focused {
+  box-shadow: var(--window-shadow-focus), inset 0 1px 0 color-mix(in srgb, var(--surface-lowest) 70%, transparent);
+}
+:root[data-theme="dark"] .app-window { box-shadow: var(--window-shadow), inset 0 1px 0 color-mix(in srgb, var(--on-surface) 6%, transparent); }
+:root[data-theme="dark"] .app-window.focused { box-shadow: var(--window-shadow-focus), inset 0 1px 0 color-mix(in srgb, var(--on-surface) 9%, transparent); }
+:root[data-translucency="on"] .app-window {
+  background: var(--glass-window);
+  border-color: var(--glass-edge);
+  backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: var(--window-shadow), inset 0 1px 0 var(--glass-reflection);
+}
+:root[data-translucency="on"] .app-window.focused {
+  border-color: var(--glass-edge);
+  box-shadow: var(--window-shadow-focus), inset 0 1px 0 var(--glass-reflection);
+}
+:root[data-theme="dark"][data-translucency="on"] .app-window {
+  backdrop-filter: blur(20px) saturate(1.7) brightness(1.18);
+  border-color: var(--dark-window-edge);
+}
+:root[data-theme="dark"][data-translucency="on"] .app-window.focused { border-color: var(--dark-window-edge-focus); }
+
+/* A faint sheen across the top of the glass frame (real DOM, not cached material). */
+:root[data-translucency="on"] .app-window .window-titlebar {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-lowest) 36%, transparent), color-mix(in srgb, var(--surface-lowest) 0%, transparent)) border-box no-repeat;
+  box-shadow: none;
+}
+:root[data-theme="dark"][data-translucency="on"] .app-window .window-titlebar {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--on-surface) 9%, transparent), color-mix(in srgb, var(--on-surface) 0%, transparent)) border-box no-repeat;
+}
+
+:root[data-translucency="on"] :is(.launcher, .workspace-menu, .context-menu) {
+  background: var(--glass-menu);
+  border-color: var(--glass-edge);
+  backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: var(--menu-shadow), inset 0 1px 0 var(--glass-reflection);
+}
+:root[data-theme="dark"][data-translucency="on"] :is(.launcher, .workspace-menu, .context-menu) {
+  border-color: var(--dark-shell-edge);
+  backdrop-filter: blur(22px) saturate(1.7) brightness(1.12);
+}
+
+:root .dock-backdrop {
+  border-radius: 24px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface-lowest) 60%, transparent);
+}
+:root[data-translucency="on"] .dock-backdrop { box-shadow: inset 0 1px 0 var(--glass-reflection); }
+:root[data-theme="dark"] .dock-backdrop { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--on-surface) 9%, transparent); }
+:root[data-theme="dark"][data-translucency="on"] .dock-backdrop { box-shadow: inset 0 1px 0 var(--glass-reflection); }
+:root .taskbar .dock-item { border-radius: 12px; }
+:root .taskbar .dock-item:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+:root .dock-item.running::after { background: color-mix(in srgb, var(--on-surface) 45%, transparent); }
+:root .dock-item.active::after { background: var(--primary); }
+:root .dock-tooltip { border-radius: 7px; padding: 5px 9px; font-size: 11.5px; box-shadow: var(--menu-shadow); }
+
+/* ================= Window chrome ================= */
+:root .app-window .view-tabs { border-bottom-color: transparent; padding: 3px 10px 5px; gap: 3px; }
+:root .app-window .view-tab {
+  height: 26px;
+  border-radius: 9px;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  transition: background-color var(--motion-fast) var(--motion-easing), color var(--motion-fast) var(--motion-easing);
+}
+:root .app-window .view-tab:not(.selected):hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); color: var(--on-surface); }
+:root .app-window .view-tab.selected {
+  background: var(--surface-lowest);
+  color: var(--on-surface);
+  font-weight: 550;
+  border-color: transparent;
+  box-shadow: var(--raised-shadow);
+}
+:root[data-translucency="on"] .app-window .view-tab.selected {
+  background: color-mix(in srgb, var(--surface-lowest) 84%, transparent);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 var(--glass-reflection), var(--raised-shadow);
+}
+:root[data-theme="dark"] .app-window .view-tab.selected,
+:root[data-theme="dark"][data-translucency="on"] .app-window .view-tab.selected {
+  background: color-mix(in srgb, var(--on-surface) 11%, transparent);
+  box-shadow: var(--raised-shadow);
+}
+:root[data-theme="dark"] .app-window .view-tabs { border-bottom-color: transparent; }
+
+:root .app-window .window-controls { gap: 2px; }
+:root .app-window .window-controls button {
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--on-surface-variant);
+}
+:root .app-window .window-controls button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--on-surface) 9%, transparent);
+  border-color: transparent;
+  color: var(--on-surface);
+}
+:root .app-window .window-controls button:last-child:hover:not(:disabled) {
+  background: var(--error-container);
+  color: var(--error);
+}
+:root .app-window .window-controls button:active:not(:disabled) { background: color-mix(in srgb, var(--on-surface) 14%, transparent); }
+
+/* ================= Frame + inset content sheet ================= */
+:root .app-window .window-body { background: transparent; }
+:root .app-window .app-view .application:has(> .resource-sidebar) { background-color: transparent; }
+:root .app-window .app-view .application > .resource-sidebar {
+  background: transparent;
+  border-right: 0;
+}
+:root[data-translucency="on"] .app-window .app-view .application > .resource-sidebar { background: var(--glass-sidebar); }
+:root .app-window .app-view .application > .resource-main {
+  margin: 0 var(--sheet-inset) var(--sheet-inset) 0;
+  border-radius: var(--sheet-radius) var(--sheet-radius) calc(var(--shape-xl) - 1px - var(--sheet-inset)) var(--sheet-radius);
+  background: var(--work-surface);
+  box-shadow: var(--sheet-shadow);
+}
+:root .app-window .app-view .application:not(:has(> .resource-sidebar)) {
+  margin: 0 var(--sheet-inset) var(--sheet-inset);
+  height: calc(100% - var(--sheet-inset));
+  border-radius: var(--sheet-radius) var(--sheet-radius) calc(var(--shape-xl) - 1px - var(--sheet-inset)) calc(var(--shape-xl) - 1px - var(--sheet-inset));
+  box-shadow: var(--sheet-shadow);
+}
+
+/* Sidebar on the frame: tonal selection, quiet labels. */
+:root .app-window .resource-sidebar .sidebar-item {
+  font-size: 12.5px;
+  min-height: 32px;
+  border-radius: 9px;
+  color: var(--on-surface-variant);
+}
+:root .app-window .resource-sidebar .sidebar-item:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); color: var(--on-surface); }
+:root .app-window .resource-sidebar .sidebar-item.selected {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-weight: 550;
+}
+:root[data-translucency="on"]:not([data-theme="dark"]) .app-window .resource-sidebar .sidebar-item.selected {
+  box-shadow: inset 0 1px 0 var(--glass-reflection), 0 0 0 .5px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+:root[data-theme="dark"] .app-window .resource-sidebar .sidebar-item.selected {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  color: color-mix(in srgb, var(--primary) 30%, #ffffff);
+}
+:root .app-window .resource-sidebar .sidebar-item small { font-size: 11px; }
+
+/* ================= Content density & legibility (product classes only) ================= */
+:root .app-window .app-heading p { font-size: 12px; }
+:root .app-window .styled-select-trigger { font-size: 12px; }
+:root .instance-list-header { font-size: 11px; letter-spacing: .1px; }
+:root .instance-row strong { font-size: 13px; }
+:root .instance-row small { font-size: 11px; line-height: 1.45; }
+:root .instance-row > button { font-size: 12px; }
+:root .app-window .instance-row:not(.instance-list-header):hover,
+:root .app-window .file-row:not(.selected):hover {
+  background-image: linear-gradient(var(--state-hover), var(--state-hover));
+}
+:root .status-chip { font-size: 11px; padding: 2px 8px; gap: 5px; font-variant-numeric: tabular-nums; }
+:root .file-row { font-size: 12.5px; }
+:root .file-row > span:not(:first-child) { font-size: 11.5px; }
+:root .app-window .file-row.selected:hover { background: color-mix(in srgb, var(--primary-container) 90%, var(--on-primary-container)); }
+
+/* ================= Controls ================= */
+:root .primary {
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--primary) 34%, transparent), inset 0 1px 0 color-mix(in srgb, #ffffff 20%, transparent);
+}
+:root[data-theme="dark"] .primary { box-shadow: 0 1px 2px #00000059, inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent); }
+:root .primary:active:not(:disabled) { box-shadow: inset 0 1px 2px color-mix(in srgb, #000000 18%, transparent); }
+
+/* Focus: a soft accent halo plus an accent border — visible without a thick outline. */
+:root .app-window .app-view .application :is(input:not([type=checkbox]):not([type=radio]), textarea):focus,
+:root .app-window .app-view .application .styled-select-trigger:focus-visible,
+:root :is(.window-dialog, .launcher, .workspace-menu) :is(input:not([type=checkbox]):not([type=radio]), textarea):focus,
+:root :is(.window-dialog, .launcher, .workspace-menu) .styled-select-trigger:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 26%, transparent);
+}
+:root .app-window .app-view .application [aria-invalid="true"],
+:root .window-dialog [aria-invalid="true"] {
+  border-color: var(--error);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 14%, transparent);
+}
+:root .app-window .app-view .application :is(input, textarea)[readonly] {
+  background-color: transparent;
+  border-style: dashed;
+}
+
+/* ================= Popovers & menus ================= */
+:root .styled-select-popover {
+  padding: 5px;
+  border-radius: 12px;
+  box-shadow: var(--menu-shadow);
+}
+:root[data-theme="dark"] .styled-select-popover { border-color: var(--dark-shell-edge); }
+:root .styled-select-popover .styled-select-option { min-height: 32px; border-radius: 8px; font-size: 13px; }
+:root .styled-select-popover .styled-select-option:not([class*="active"]):not(:hover) { background: transparent; }
+:root .styled-select-popover .styled-select-option[aria-selected="true"] { color: var(--primary); font-weight: 600; }
+:root .styled-select-popover .styled-select-option:hover:not(:disabled) { background: var(--primary-container); color: var(--on-primary-container); }
+
+:root .context-menu { border-radius: 13px; padding: 5px; min-width: 214px; }
+:root .context-menu > small { font-size: 11px; padding: 6px 10px 4px; }
+:root .context-menu > button { border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+:root .context-menu > button:is(:hover, :focus-visible) { background: var(--primary-container); color: var(--on-primary-container); outline: none; }
+:root .context-menu > button.error:is(:hover, :focus-visible) { background: var(--error-container); color: var(--error); }
+:root .context-menu kbd { font-family: inherit; font-size: 11px; color: var(--on-surface-variant); }
+:root .context-menu hr { border-top-color: color-mix(in srgb, var(--on-surface) 10%, transparent); margin: 4px 8px; }
+:root .workspace-menu { border-radius: 14px; padding: 6px; }
+:root .workspace-menu > button { border-radius: 8px; font-size: 13px; }
+:root .workspace-menu > button:is(:hover, :focus-visible) { background: var(--primary-container); color: var(--on-primary-container); outline: none; }
+:root .launcher { border-radius: var(--shape-xl); }
+:root .launcher-grid > button:hover:not(:disabled) { background: color-mix(in srgb, var(--on-surface) 7%, transparent); }
+
+/* ================= Feedback: toasts & dialog ================= */
+:root .app-toast {
+  border-radius: 16px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--outline-variant);
+  box-shadow: var(--menu-shadow);
+}
+:root[data-theme="dark"] .app-toast {
+  background: var(--surface-container);
+  color: var(--on-surface);
+  border-color: var(--dark-shell-edge);
+  box-shadow: var(--menu-shadow);
+}
+:root[data-theme="dark"] .app-toast p { color: var(--on-surface-variant); }
+:root[data-translucency="on"] .app-toast {
+  background: var(--glass-menu);
+  border-color: var(--glass-edge);
+  backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: var(--menu-shadow), inset 0 1px 0 var(--glass-reflection);
+}
+:root[data-theme="dark"][data-translucency="on"] .app-toast {
+  border-color: var(--dark-shell-edge);
+  backdrop-filter: blur(22px) saturate(1.7) brightness(1.12);
+}
+:root .app-toast[data-kind="error"] { border-color: color-mix(in srgb, var(--error) 34%, var(--outline-variant)); }
+:root[data-theme="dark"] .app-toast[data-kind="error"] { border-color: color-mix(in srgb, var(--error) 30%, transparent); }
+:root .app-toast .toast-symbol { background: var(--error-container); color: var(--error); }
+:root .app-toast[data-kind="info"] .toast-symbol { background: var(--primary-container); color: var(--on-primary-container); }
+:root .app-toast > button { border-radius: 7px; color: var(--on-surface-variant); }
+:root .app-toast > button:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); color: var(--on-surface); }
+
+:root .window-dialog-layer { background: color-mix(in srgb, var(--on-surface) 16%, transparent); }
+:root[data-theme="dark"] .window-dialog-layer { background: #00000070; }
+:root .window-dialog {
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow: var(--window-shadow-focus), inset 0 1px 0 color-mix(in srgb, var(--surface-lowest) 80%, transparent);
+}
+:root[data-theme="dark"] .window-dialog {
+  background: var(--surface-container);
+  border-color: var(--dark-shell-edge);
+  box-shadow: var(--window-shadow-focus), inset 0 1px 0 color-mix(in srgb, var(--on-surface) 9%, transparent);
+}
+:root .window-dialog > header button { border-radius: 8px; }
+
+/* Sign-in sample: same glass language as menus. */
+:root .login-card { border-radius: 18px; }
+:root[data-translucency="on"] .login-card {
+  border-color: var(--glass-edge);
+  box-shadow: var(--menu-shadow), inset 0 1px 0 var(--glass-reflection);
+}

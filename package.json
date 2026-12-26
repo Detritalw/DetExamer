@@ -1,0 +1,21 @@
+{
+  "name": "detexam",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w web\"",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w server",
+    "start": "npm run start -w server",
+    "test:import": "tsx scripts/test-import-pipeline.mts"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

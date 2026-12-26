@@ -1,0 +1,47 @@
+/* 基础 Basic — icon mode "basic".
+ * 1. Artwork first: an app that has hand-made artwork ([data-art]) shows it, fitted to
+ *    Basic's square geometry — the PNG's transparent margin cropped (tile very slightly
+ *    over-filled) so it fills the icon box, one crisp 22% corner cut by CSS, no outline, a
+ *    soft contact shadow under the pale tiles. Light and dark each use their own PNG.
+ * 2. Generated fallback for icons without artwork, in the same spirit: a pale tile in the
+ *    app's hue carrying the glyph in that hue; dark mode a deep tile with a brighter glyph.
+ */
+[data-icon-mode="basic"] .app-icon[data-art] {
+  background: var(--classic-l) center / 124% 124% no-repeat;
+  border-radius: 22%;
+  box-shadow: 0 1px 2px oklch(0 0 0 / .1), 0 0 1px oklch(0 0 0 / .08);
+}
+[data-icon-mode="basic"][data-theme="dark"] .app-icon[data-art] { background-image: var(--classic-d); box-shadow: 0 1px 2px oklch(0 0 0 / .35); }
+[data-icon-mode="basic"] .app-icon[data-art] > .app-glyph { display: none; }
+
+[data-icon-mode="basic"] .app-icon:not([data-art]) {
+  --ih: var(--t-basic-h, var(--ih0)); --ic: var(--t-basic-c, var(--ic0));
+  border-radius: 22%;
+  background: oklch(.955 calc(.04 * var(--ic)) var(--ih));
+  box-shadow: 0 1px 2px oklch(0 0 0 / .1), 0 0 1px oklch(0 0 0 / .1);
+}
+[data-icon-mode="basic"] .app-icon:not([data-art]) .g-base { color: oklch(.6 calc(.17 * var(--ic)) var(--ih)); }
+[data-icon-mode="basic"] .app-icon:not([data-art]) .g-accent { color: oklch(.8 calc(.11 * var(--ic)) var(--ih)); }
+
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="ink"] { background: oklch(.3 .012 var(--ih)); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="ink"] .g-base { color: oklch(.96 .004 var(--ih)); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="ink"] .g-accent { color: oklch(.78 .16 150); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="neutral"] { background: oklch(.93 .006 var(--ih)); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="neutral"] .g-base { color: oklch(.52 .015 var(--ih)); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="neutral"] .g-accent { color: oklch(.72 .012 var(--ih)); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="spectrum"] { background: oklch(.985 .003 var(--ih)); }
+
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art]) { background: oklch(.32 calc(.05 * var(--ic)) var(--ih)); box-shadow: 0 1px 2px oklch(0 0 0 / .35); }
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art]) .g-base { color: oklch(.8 calc(.14 * var(--ic)) var(--ih)); }
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art]) .g-accent { color: oklch(.6 calc(.12 * var(--ic)) var(--ih)); }
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art])[data-tone="ink"] { background: oklch(.2 .01 var(--ih)); }
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art])[data-tone="neutral"] { background: oklch(.36 .008 var(--ih)); }
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art])[data-tone="neutral"] .g-base { color: oklch(.86 .01 var(--ih)); }
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art])[data-tone="neutral"] .g-accent { color: oklch(.6 .01 var(--ih)); }
+[data-icon-mode="basic"][data-theme="dark"] .app-icon:not([data-art])[data-tone="spectrum"] { background: oklch(.3 .008 var(--ih)); }
+
+/* the launcher glyph keeps its four colours */
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="spectrum"] .g-base path:nth-child(1) { color: oklch(.62 .16 258); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="spectrum"] .g-base path:nth-child(2) { color: oklch(.7 .17 30); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="spectrum"] .g-accent path:nth-child(1) { color: oklch(.8 .15 80); }
+[data-icon-mode="basic"] .app-icon:not([data-art])[data-tone="spectrum"] .g-accent path:nth-child(2) { color: oklch(.68 .14 160); }

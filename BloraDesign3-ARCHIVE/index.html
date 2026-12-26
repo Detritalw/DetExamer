@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blora Panel · 主题与图标</title>
+<link rel="icon" type="image/png" href="themes/assets/favicon.png">
+<style>
+  :root { --bg: #0b0c0f; --card: #131519; --card-2: #181b20; --line: #24272d; --text: #eceef2; --text-2: #a3a9b3; --text-3: #6f7681; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  main { max-width: 1320px; margin: 0 auto; padding: 56px 40px 80px; }
+  .eyebrow { font: 600 12px/1 "SF Mono", ui-monospace, Menlo, monospace; letter-spacing: .14em; color: var(--text-3); text-transform: uppercase; }
+  h1 { font: 700 44px/1.12 -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif; letter-spacing: -1.2px; margin: 14px 0 16px; }
+  h2 { font: 650 22px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif; letter-spacing: -.4px; margin: 0 0 6px; }
+  header.hero { display: grid; grid-template-columns: 1.25fr 1fr; gap: 48px; align-items: end; margin-bottom: 40px; }
+  .lede { color: var(--text-2); font-size: 15.5px; margin: 0 0 22px; max-width: 640px; }
+  .cta { display: flex; gap: 10px; flex-wrap: wrap; }
+  .cta a, .actions a { text-decoration: none; font-size: 13.5px; font-weight: 600; padding: 10px 18px; border-radius: 99px; background: #23262c; border: 1px solid #30343b; }
+  .cta a.go, .actions a.go { background: #f2f3f5; color: #0b0c0f; border-color: #f2f3f5; }
+  .cta a:hover, .actions a:hover { filter: brightness(1.12); }
+  .howto { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; font-size: 13px; color: var(--text-2); }
+  .howto b { color: var(--text); font-weight: 600; }
+  .howto ul { margin: 10px 0 0; padding-left: 18px; } .howto li { margin: 4px 0; }
+  kbd { font: 11px "SF Mono", ui-monospace, monospace; padding: 1px 6px; border-radius: 5px; background: #23262c; color: var(--text); border: 1px solid #30343b; }
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin: 60px 0 18px; }
+  .section-head p { margin: 0; color: var(--text-3); font-size: 13px; }
+
+  .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .theme { background: var(--card); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; }
+  .shot { position: relative; aspect-ratio: 16 / 10; background: #000; overflow: hidden; }
+  .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .3s ease; }
+  .shot img.dark { opacity: 0; }
+  .shot[data-mode="dark"] img.dark { opacity: 1; } .shot[data-mode="dark"] img.light { opacity: 0; }
+  .toggle { position: absolute; left: 12px; bottom: 12px; display: flex; padding: 3px; border-radius: 99px; background: #0b0c0fcc; backdrop-filter: blur(10px); border: 1px solid #ffffff1a; }
+  .toggle button { all: unset; cursor: pointer; font-size: 12px; padding: 4px 12px; border-radius: 99px; color: #c9ced6; }
+  .toggle button[aria-pressed="true"] { background: #f2f3f5; color: #0b0c0f; font-weight: 600; }
+  .body { padding: 22px 24px 22px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .num { font: 600 12px "SF Mono", ui-monospace, monospace; letter-spacing: .12em; color: var(--text-3); }
+  .theme h3 { margin: 0; font: 700 24px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif; letter-spacing: -.5px; }
+  .theme h3 small { font: 500 14px -apple-system, sans-serif; color: var(--text-3); margin-left: 8px; letter-spacing: 0; }
+  .pitch { margin: 0; color: var(--text); }
+  .rules { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+  .rules li { margin: 0 0 5px; } .rules b { color: var(--text); font-weight: 600; }
+  .port { font-size: 12.5px; color: var(--text-3); margin: 0; } .port b { color: var(--text-2); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }
+  .actions a { font-size: 12.5px; padding: 8px 14px; }
+
+  .icons { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 22px; }
+  .icons img { width: 100%; border-radius: 12px; display: block; border: 1px solid var(--line); }
+  .icons ul { margin: 6px 0 16px; padding-left: 18px; color: var(--text-2); font-size: 13px; } .icons li { margin: 0 0 7px; } .icons li b { color: var(--text); }
+
+  .changes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .note { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; color: var(--text-2); font-size: 13px; }
+  .note h4 { margin: 0 0 8px; color: var(--text); font-size: 14px; }
+  .note ul { margin: 0; padding-left: 18px; } .note li { margin: 4px 0; }
+  code { font: 12px "SF Mono", ui-monospace, monospace; color: #c9d1dc; background: #1d2026; padding: 1px 5px; border-radius: 4px; }
+
+  .archive { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .archive a { text-decoration: none; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: block; }
+  .archive img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; }
+  .archive span { display: block; padding: 9px 12px; font-size: 12.5px; color: var(--text-2); }
+  .archive span b { color: var(--text); font-weight: 600; margin-right: 6px; }
+  footer { margin-top: 56px; color: var(--text-3); font-size: 12px; }
+  @media (max-width: 1000px) { header.hero, .themes, .icons, .changes { grid-template-columns: 1fr; } .archive { grid-template-columns: repeat(2, 1fr); } h1 { font-size: 34px; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <div class="eyebrow">Blora Panel · Themes · Round 2</div>
+      <h1>四个主题 + 一套新图标</h1>
+      <p class="lede">采纳了 晶液（原液态）、档案（原纸墨 / 硫酸纸）、仪表 三个方向，做成可以随时切换的正式主题，并新增一个没有任何特效的「基础」主题，接替原来"通透关"的职责。应用图标改成一套规范：每个应用一份底板（矢量图形 + 色相 / 饱和 / 色调），六种图标模式自动生成，可以按模式微调。</p>
+      <div class="cta"><a class="go" href="themes/index.html">打开主题应用</a><a href="themes/icons.html">图标规范</a></div>
+    </div>
+    <div class="howto">
+      <b>怎么看</b>
+      <ul>
+        <li>建议用 <b>Chrome / Edge</b>：晶液主题的边缘折射只在 Chromium 内核生效，其他浏览器会退回普通模糊。</li>
+        <li>顶部演示栏可以切换：主题、明暗、六种配色（默认青灰）、主题壁纸 / 原壁纸、<b>新图标 / 原图标</b>、场景，以及浮层检查。在应用里的「设置」页也能直接换主题。</li>
+        <li>快捷键 <kbd>T</kbd> 主题 <kbd>D</kbd> 明暗 <kbd>P</kbd> 配色 <kbd>W</kbd> 壁纸 <kbd>I</kbd> 图标 <kbd>G</kbd> 晶液图标样式（<a href="themes/liquid-icons.html">对比页</a>） <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 场景 <kbd>H</kbd> 隐藏演示栏。</li>
+      </ul>
+    </div>
+  </header>
+
+  <div class="section-head"><h2>主题</h2><p>每个主题都覆盖 浅/深 × 六种配色；缩略图左下角可切浅色 / 深色。</p></div>
+  <div class="themes">
+    <article class="theme">
+      <div class="shot" data-mode="light"><img class="light" src="demos/_gallery/t-basic-light.jpg" alt="基础 浅色"><img class="dark" src="demos/_gallery/t-basic-dark.jpg" alt="基础 深色">
+        <div class="toggle"><button aria-pressed="true" data-m="light">浅色</button><button aria-pressed="false" data-m="dark">深色</button></div></div>
+      <div class="body">
+        <div class="num">BASIC · 默认兜底</div>
+        <h3>基础<small>没有任何特效</small></h3>
+        <p class="pitch">接替原来"通透关"的职责：低配设备、远程桌面、长时间阅读时用它。</p>
+        <ul class="rules">
+          <li><b>只有颜色和线：</b>没有模糊、透明、渐变、发光或纹理；三级实色表面用 1px 线分隔，只保留一道很浅的阴影让叠窗可读。</li>
+          <li><b>单行标题栏：</b>图标、标题、标签、窗口按钮在同一行，选中标签是一条强调色下划线。</li>
+          <li>状态改成"圆点 + 文字"，不用胶囊；动画只用来说明变化（≤120ms），不跟随指针。</li>
+          <li>壁纸也只用颜色和线：从右下角升起的四级实色圆面，加三道 1px 圆环把节奏带到整个桌面；换配色只换颜色。<kbd>W</kbd> 可切回产品原壁纸。</li>
+          <li>图标：有手绘稿的应用用最初的原图标（裁掉留白铺满图标位、22% 圆角、柔和接触阴影，不描边）；以后没有手绘稿的新图标按规范自动生成同风格的浅色底 + 应用色图形。</li>
+        </ul>
+        <p class="port"><b>迁移：</b>纯色 + 边框 + 阴影，没有任何缓存材质依赖，可以 1:1 迁移，也最省性能。</p>
+        <div class="actions"><a class="go" href="themes/index.html?skin=basic&theme=light">打开</a><a href="themes/index.html?skin=basic&theme=dark&palette=sand&scene=files">深色 · 暖砂</a></div>
+      </div>
+    </article>
+    <article class="theme">
+      <div class="shot" data-mode="light"><img class="light" src="demos/_gallery/t-liquid-light.jpg" alt="晶液 浅色"><img class="dark" src="demos/_gallery/t-liquid-dark.jpg" alt="晶液 深色">
+        <div class="toggle"><button aria-pressed="true" data-m="light">浅色</button><button aria-pressed="false" data-m="dark">深色</button></div></div>
+      <div class="body">
+        <div class="num">LIQUID · 晶体般的液态玻璃</div>
+        <h3>晶液<small>Liquid Glass 的思路 · 原液态</small></h3>
+        <p class="pitch">玻璃只留给控制层，用边缘折射表达材质；内容放在稳定的纸面上。</p>
+        <ul class="rules">
+          <li><b>选中态只由一颗水滴来画：</b>标签、侧栏、分段控件的选中项不再自带底色，水滴连同它的阴影一起滑动、拉伸，不会再出现两个形状接不上或底色硬切。</li>
+          <li><b>透镜：</b>边缘实时折射（Chromium），窗口、顶栏、菜单、启动台、通知都是同一种清透的玻璃，模糊只留一点；Dock 的折射收窄，后面的窗口一压上来就能看见。拖动窗口时折射也保留。</li>
+          <li><b>选中态：</b>一颗白色玻璃胶囊：顶部一道柔和的光、近处 + 远处两层阴影，没有下沿暗线和细描边，不像斜面按钮；只在滑动时稍微浮起。标签、侧栏、分段控件都可以<b>按住拖动</b>，水滴一路跟着指针、随速度微微拉伸，拖动时更通透一些，边缘会折射经过它下面的文字；松手停到最近的一项并选中。直接点击切换时，水滴按 Apple 的 snappy 弹簧滑过去（约 0.15 秒划过、0.45 秒停稳），过程中同样带边缘折射。</li>
+          <li><b>实色控件：</b>主按钮、选中的菜单项、勾选框、开关等强调色填充都是平涂，不做渐变、内高光和彩色投影，立体感只留给玻璃本身。</li>
+          <li>Dock 图标悬停只轻轻上浮，不放大。</li>
+          <li>壁纸：所有配色统一用产品原壁纸「青灰」那一款的构图（从顶边斜扫到左下角的层叠色带），换配色只换颜色、不换图形；青灰下与原图一致。</li>
+          <li>图标：按 Apple Liquid Glass 的做法重画成<b>分层底板</b>——大而简单的形状从后到前叠几层，重叠处自然叠色。外形是 Apple 的连续曲率圆角（超椭圆，按 HIG 图标实测），Dock 圆角同步加大并保持同心。演示栏 / <kbd>G</kbd> 切换三种样式：彩色（以原图标配色为底：柔和的浅彩色底板，三个应用保留实色底，每个图标只用一个色系）、透明（玻璃底 + 白玻璃）、磨砂（磨砂底 + 彩色玻璃）；<a href="themes/liquid-icons.html">对比页</a> 并排看，上一版「柔和」也放在里面对照。</li>
+        </ul>
+        <p class="port"><b>迁移：</b>色调、阴影、几何、水滴都能直接迁；折射需要把位移贴图并入现有材质缓存（Dock、顶栏这类固定尺寸可以预烘焙）。</p>
+        <div class="actions"><a class="go" href="themes/index.html?skin=liquid&theme=light">打开</a><a href="themes/index.html?skin=liquid&theme=dark&palette=iris">深色 · 雾紫</a></div>
+      </div>
+    </article>
+    <article class="theme">
+      <div class="shot" data-mode="light"><img class="light" src="demos/_gallery/t-paper-light.jpg" alt="档案 浅色"><img class="dark" src="demos/_gallery/t-paper-dark.jpg" alt="档案 深色">
+        <div class="toggle"><button aria-pressed="true" data-m="light">浅色</button><button aria-pressed="false" data-m="dark">深色</button></div></div>
+      <div class="body">
+        <div class="num">ARCHIVE · 编辑部的档案柜</div>
+        <h3>档案<small>Archive · 原纸墨 / 硫酸纸</small></h3>
+        <p class="pitch">像一张编辑部的桌面：暖白纸张、墨色衬线字、荧光笔和印章，安静、有质感、阅读最舒服。</p>
+        <ul class="rules" id="paper-rules">
+          <li><b>纸张层数 = 层级：</b>窗口背板保留一点通透，阅读的页面是实色纸；发丝边、贴地阴影，没有颗粒、没有高光。</li>
+          <li><b>墨与荧光笔：</b>衬线标题、墨块主按钮、荧光笔选中态、印章式状态、账本式分隔线、文件夹索引标签。</li>
+          <li>图标：小印刷卡片，主体用应用色深墨、次要层用亮色专色套印；深色是染色炭纸配粉笔色。</li>
+        </ul>
+        <p class="port"><b>迁移：</b>窗框 = 预模糊壁纸 + 平涂色，正好契合现有缓存材质；页面、浮层都是实色，可直接迁。</p>
+        <div class="actions"><a class="go" href="themes/index.html?skin=paper&theme=light&palette=rose">打开</a><a href="themes/index.html?skin=paper&theme=dark&palette=sage">深色 · 苔绿</a></div>
+      </div>
+    </article>
+    <article class="theme">
+      <div class="shot" data-mode="dark"><img class="light" src="demos/_gallery/t-instrument-light.jpg" alt="仪表 浅色"><img class="dark" src="demos/_gallery/t-instrument-dark.jpg" alt="仪表 深色">
+        <div class="toggle"><button aria-pressed="false" data-m="light">浅色</button><button aria-pressed="true" data-m="dark">深色</button></div></div>
+      <div class="body">
+        <div class="num">INSTRUMENT · 硬件</div>
+        <h3>仪表<small>烟熏亚克力 + 按键</small></h3>
+        <p class="pitch">把服务器面板做成一台精密仪器，辨识度最高。</p>
+        <ul class="rules" id="instrument-rules">
+          <li><b>烟熏亚克力：</b>低模糊、极淡刻度网格；浅色是 Braun 白塑料。</li>
+          <li><b>边缘只有一条：</b>每个按键、输入框、面板都是一条实打实的 1px 描边，深度只靠柔和阴影；不叠描边、不画细小装饰，1 倍屏上也粗细均匀。</li>
+          <li><b>颜色只用于信号：</b>高饱和强调色 + 发光状态灯；分段 LED 进度、按键式标签、报警式 toast。</li>
+          <li>图标：键帽底板，印刷图形，次要层是应用色的信号灯。</li>
+        </ul>
+        <p class="port"><b>迁移：</b>低模糊 + 大面积实色面板，最贴合现有缓存材质；按键、LED、字体都是纯 CSS。</p>
+        <div class="actions"><a class="go" href="themes/index.html?skin=instrument&theme=dark&palette=sand&scene=files">打开</a><a href="themes/index.html?skin=instrument&theme=light&palette=rose&scene=settings">浅色 · 烟粉</a></div>
+      </div>
+    </article>
+  </div>
+
+  <div class="section-head"><h2>应用图标</h2><p>图标规范页：底板规范、分层底板、新增流程、六种模式 × 浅深色矩阵、微调示例和尺寸检查。</p></div>
+  <section class="icons">
+    <img src="demos/_gallery/t-icons.jpg" alt="各主题图标对照">
+    <div>
+      <ul>
+        <li><b>一份底板：</b>每个应用只提供 64 × 64 网格上的两层矢量图形（主层 + 辅层），再加色相、饱和系数、色调类型；不画底板。</li>
+        <li><b>六种模式自动生成：</b>基础、档案、仪表，晶液的彩色、透明、磨砂，深浅色、所有尺寸都从同一份底板生成；小于 28px 自动加粗线条。晶液三种样式在试用新的分层底板。</li>
+        <li><b>手绘稿优先：</b>基础模式里，有手绘稿的应用显示最初的原图标；新图标没有手绘稿时自动用基础的生成画法。</li>
+        <li><b>可微调：</b>按模式覆盖色相 / 饱和（<code>tune</code>），或给某个模式写一条只针对某个图标的规则。</li>
+        <li>深色是专门设计的配色，不是对浅色图标降亮或加滤镜。</li>
+        <li>演示栏的「原图标」开关（快捷键 <kbd>I</kbd>）可以在任意主题下切回原图标对照。</li>
+      </ul>
+      <div class="cta"><a class="go" href="themes/icons.html">打开图标规范</a><a href="themes/liquid-icons.html">晶液图标方向对比</a></div>
+    </div>
+  </section>
+
+  <div class="section-head"><h2>这一轮改了什么</h2><p></p></div>
+  <div class="changes">
+    <div class="note">
+      <h4>主题系统</h4>
+      <ul>
+        <li>同一个应用里实时切换四个主题：每个主题一份 CSS（按需启用）加可选的 JS（挂载 / 卸载），切走时自动清理壁纸、滤镜、监听器，不会残留。</li>
+        <li>原来的「通透开关」去掉了，由「基础」主题承担同样的职责；明暗、配色、主题三者相互独立，可以任意组合。</li>
+        <li>设置页「外观」里加了主题选择，产品里的入口就在这里。</li>
+        <li>修了你指出的问题：标签栏、侧栏里选中项的底色是硬切的，和滑动的指示器对不上。现在所有主题里选中态都只由指示器来画（共享层统一修正）。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h4>迁移提示</h4>
+      <ul>
+        <li>产品里可以把 <code>data-translucency</code> 换成 <code>data-skin</code>（basic / liquid / paper / instrument）；旧的 off 对应 basic。</li>
+        <li>顶栏只有左右两组：左边品牌和当前应用，右边通知、工作区（单个图标，菜单从图标下方展开）、日期时间和账户；中间留空。</li>
+        <li>焦点框按桌面系统的规矩：只在键盘操作时出现在具体控件上，形状贴合控件（圆角、胶囊、超椭圆都跟着走）；窗口、对话框、终端输出区不会出现焦点框，菜单项用高亮、列表行用浅色底表示焦点。规则统一在 <code>core/base.css</code>，各主题只定义焦点框的颜色和粗细。</li>
+        <li>图标：<code>core/icons.js</code> 是底板（图形 + 颜色参数 + 可选手绘稿），<code>skins/*/icons.css</code> 是各模式画法，<code>&lt;html data-icon-mode&gt;</code> 选模式；新增图标只改 <code>icons.js</code>。</li>
+        <li>能否进缓存材质、哪些实时效果不迁，每个主题卡片里都写了；结构仍沿用产品的 class 名，方便对照。</li>
+        <li>文件：<code>themes/</code> 是这一轮的全部内容；<code>demos/</code> 是第一轮的存档，保持不动。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section-head"><h2>第一轮探索（存档）</h2><p>保留作对照；已采纳的方向以上面的主题版为准。</p></div>
+  <div class="archive">
+    <a href="demos/00-refined/index.html"><img src="demos/_gallery/00-light.jpg" alt=""><span><b>00</b>精修</span></a>
+    <a href="demos/01-liquid/index.html"><img src="demos/_gallery/01-light.jpg" alt=""><span><b>01</b>液态透镜</span></a>
+    <a href="demos/02-depth/index.html"><img src="demos/_gallery/02-dark.jpg" alt=""><span><b>02</b>景深（未采纳）</span></a>
+    <a href="demos/03-vellum/index.html"><img src="demos/_gallery/03-light.jpg" alt=""><span><b>03</b>硫酸纸</span></a>
+    <a href="demos/04-instrument/index.html"><img src="demos/_gallery/04-dark.jpg" alt=""><span><b>04</b>仪表</span></a>
+  </div>
+  <footer>Blora Panel 设计样板 · 示例数据 · 离线可用，无需构建。代码与素材随项目 GPL-3.0-only。原始样板在 <code>original/</code>。</footer>
+</main>
+<script>
+  document.querySelectorAll('.toggle').forEach(t => t.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    t.closest('.shot').dataset.mode = b.dataset.m;
+    t.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+</script>
+</body>
+</html>

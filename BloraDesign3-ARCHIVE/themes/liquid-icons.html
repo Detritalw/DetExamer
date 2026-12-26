@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Blora · 晶液图标方向</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; background: #0c0d10; color: #d9dde3; -webkit-font-smoothing: antialiased; }
+  body { margin: 0; padding: 28px 24px 48px; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 22px; }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -.02em; color: #fff; }
+  header p { margin: 0; max-width: 780px; color: #9aa1ab; }
+  .controls { display: flex; gap: 10px; align-items: center; }
+  .seg { display: flex; background: #16181c; border-radius: 8px; padding: 2px; }
+  .seg button { all: unset; cursor: pointer; padding: 5px 11px; border-radius: 6px; color: #9aa1ab; }
+  .seg button[aria-pressed="true"] { background: #2d3138; color: #fff; }
+  a { color: #8ab4ff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, 680px); justify-content: center; gap: 22px; }
+  .card { background: #14161a; border: 1px solid #22252b; border-radius: 14px; overflow: hidden; }
+  .card h2 { margin: 0; font-size: 15px; color: #fff; display: flex; gap: 10px; align-items: baseline; }
+  .card h2 small { color: #6b727c; font-weight: 500; font-size: 12px; }
+  .card h2 .open { margin-left: auto; font-size: 12px; font-weight: 500; color: #8ab4ff; text-decoration: none; }
+  .card .meta { padding: 14px 16px 12px; }
+  .card p { margin: 4px 0 0; color: #9aa1ab; font-size: 12.5px; }
+  .card.keep { border-color: #3d5a8a; }
+  .view { position: relative; width: 680px; height: 410px; overflow: hidden; }
+  .view iframe { position: absolute; left: -380px; top: -480px; width: 1440px; height: 900px; border: 0; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>晶液图标方向</h1>
+    <p>每一格都是真实的主题应用（玻璃、折射、壁纸都是实时渲染），下方是 Dock，上方是应用面板。图标按 Apple Liquid Glass 的做法重画：每个应用一份<b>分层底板</b>——大而简单的形状，从后到前叠几层；各样式只是给这些层上不同的颜色和材质，所以重叠、光晕、受光都是自动的（<a href="icons.html">图标规范</a>）。图标外形按 Apple 的连续曲率圆角（超椭圆）来画，Dock 圆角同步加大并保持同心。「彩色」改用原图标的配色，上一版的「柔和」放在旁边对照。每张卡片右上角可以在完整界面里打开。</p>
+  </div>
+  <div class="controls">
+    <div class="seg" id="theme"><button data-v="light" aria-pressed="true">浅色</button><button data-v="dark">深色</button></div>
+    <div class="seg" id="palette"><button data-v="mineral" aria-pressed="true">青灰</button><button data-v="ice">冰蓝</button><button data-v="sand">暖砂</button><button data-v="sage">苔绿</button><button data-v="iris">雾紫</button><button data-v="rose">烟粉</button></div>
+    <a href="index.html?skin=liquid">打开主题应用 →</a>
+  </div>
+</header>
+<main class="grid" id="grid"></main>
+<script>
+  const CANDIDATES = [
+    ['standard', '彩色', '原图标配色', '以原图标的配色为底：柔和的浅彩色底板，实例中心、备份、扩展保留实色底。每个图标只用一个色系（底板、图形、细节相差不超过约 30°），不再混入互补色；各图标的底色在色环上均匀分开。深色界面是带各自颜色的暗色调底板。'],
+    ['soft', '彩色 · 柔和', '上一版', '低饱和的应用色底板，图形是同色系浅色层。'],
+    ['clear', '透明', '', '底板就是一小块玻璃（模糊背后、轻微烟色），图形是透明度逐层增加的白玻璃。'],
+    ['frost', '磨砂', '', '白色磨砂玻璃底板，图形是半透明的应用色玻璃层。'],
+    ['classic', '原图标', '对照', '最初提供的原图标，没有改动。'],
+  ];
+
+
+
+  const state = { theme: 'light', palette: 'mineral' };
+  const grid = document.getElementById('grid');
+  grid.innerHTML = CANDIDATES.map(([id, name, tag, text]) => `
+    <section class="card">
+      <div class="meta"><h2>${name}${tag ? ` <small>${tag}</small>` : ''}<a class="open" data-open="${id}" target="_blank">完整界面 ↗</a></h2><p>${text}</p></div>
+      <div class="view"><iframe data-licon="${id}" title="${name}" loading="lazy"></iframe></div>
+    </section>`).join('');
+  function load() {
+    grid.querySelectorAll('iframe').forEach(f => {
+      const mode = f.dataset.licon === 'classic' ? 'icons=classic' : `icons=new&licon=${f.dataset.licon}`;
+      f.src = `index.html?skin=liquid&embed=1&hud=0&motion=reduce&launcher=1&theme=${state.theme}&palette=${state.palette}&${mode}`;
+    });
+    grid.querySelectorAll('a[data-open]').forEach(a => {
+      const id = a.dataset.open;
+      a.href = `index.html?skin=liquid&theme=${state.theme}&palette=${state.palette}&` + (id === 'classic' ? 'icons=classic' : `icons=new&licon=${id}`);
+    });
+  }
+  for (const id of ['theme', 'palette']) {
+    document.getElementById(id).addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      state[id] = b.dataset.v;
+      e.currentTarget.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      load();
+    });
+  }
+  load();
+</script>
+</body>
+</html>

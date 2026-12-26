@@ -1,0 +1,104 @@
+/* 00 Refined — token layer. Real Blora semantic variables only; loaded after baseline.css.
+ *
+ * Material rules (glass is lighter and more saturated, not just "less opaque"):
+ *  - Chrome, sidebar, menus and dock are honest glass: low alpha + blur + saturate.
+ *    Dense content (--work-*) stays an opaque reading sheet inside the glass frame.
+ *  - Edges come from light, not lines: a bright top reflection, faint side edge.
+ *  - Depth is two shadows: a tight contact shadow plus a long, soft ambient one.
+ *    The focused window gets a clearly longer ambient shadow; unfocused ones sit lower.
+ *
+ * Migration notes (see INTEGRATION.md):
+ *  - --glass-face/window/menu/sidebar colours are read by material-cache.ts as-is.
+ *  - Window blur stays at the product base (24px light / 20px dark); saturation
+ *    rises to 1.8 (light) / 1.5 (dark). The wallpaper atlas pre-blur in
+ *    material-cache.ts + fallback CSS must apply the same saturate() to match.
+ *  - Shadows use literal colours per palette so shadow-cache.ts can parse them.
+ */
+
+:root {
+  --shape-xl: 22px;
+  --shape-lg: 14px;
+  --motion-fast: 100ms;
+  --motion-standard: 160ms;
+  --motion-easing: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ---------- Light shadows, tinted per palette (contact + ambient) ---------- */
+:root:not([data-theme="dark"]),
+:root[data-palette="mineral"]:not([data-theme="dark"]) {
+  --window-shadow: 0 1px 2px #20393d0f, 0 8px 22px -8px #20393d1f, 0 22px 44px -22px #20393d24;
+  --window-shadow-focus: 0 1px 3px #20393d14, 0 16px 36px -10px #20393d33, 0 44px 90px -30px #20393d47;
+  --menu-shadow: 0 1px 2px #20393d14, 0 14px 34px -8px #20393d33;
+}
+:root[data-palette="ice"]:not([data-theme="dark"]) {
+  --window-shadow: 0 1px 2px #23406a0f, 0 8px 22px -8px #23406a1f, 0 22px 44px -22px #23406a24;
+  --window-shadow-focus: 0 1px 3px #23406a14, 0 16px 36px -10px #23406a33, 0 44px 90px -30px #23406a47;
+  --menu-shadow: 0 1px 2px #23406a14, 0 14px 34px -8px #23406a33;
+}
+:root[data-palette="sand"]:not([data-theme="dark"]) {
+  --window-shadow: 0 1px 2px #40311d10, 0 8px 22px -8px #40311d1f, 0 22px 44px -22px #40311d24;
+  --window-shadow-focus: 0 1px 3px #40311d14, 0 16px 36px -10px #40311d33, 0 44px 90px -30px #40311d42;
+  --menu-shadow: 0 1px 2px #40311d14, 0 14px 34px -8px #40311d30;
+}
+:root[data-palette="sage"]:not([data-theme="dark"]) {
+  --window-shadow: 0 1px 2px #293b2610, 0 8px 22px -8px #293b261f, 0 22px 44px -22px #293b2624;
+  --window-shadow-focus: 0 1px 3px #293b2614, 0 16px 36px -10px #293b2633, 0 44px 90px -30px #293b2642;
+  --menu-shadow: 0 1px 2px #293b2614, 0 14px 34px -8px #293b2630;
+}
+:root[data-palette="iris"]:not([data-theme="dark"]) {
+  --window-shadow: 0 1px 2px #312a4a10, 0 8px 22px -8px #312a4a1f, 0 22px 44px -22px #312a4a24;
+  --window-shadow-focus: 0 1px 3px #312a4a14, 0 16px 36px -10px #312a4a33, 0 44px 90px -30px #312a4a45;
+  --menu-shadow: 0 1px 2px #312a4a14, 0 14px 34px -8px #312a4a30;
+}
+:root[data-palette="rose"]:not([data-theme="dark"]) {
+  --window-shadow: 0 1px 2px #47283410, 0 8px 22px -8px #4728341f, 0 22px 44px -22px #47283424;
+  --window-shadow-focus: 0 1px 3px #47283414, 0 16px 36px -10px #47283433, 0 44px 90px -30px #47283442;
+  --menu-shadow: 0 1px 2px #47283414, 0 14px 34px -8px #47283430;
+}
+
+/* ---------- Dark: neutral stack, accents only in states ---------- */
+:root[data-theme="dark"][data-palette],
+:root[data-theme="dark"]:not([data-palette]) {
+  --window-shadow: 0 1px 2px #00000040, 0 10px 26px -10px #00000066, 0 26px 52px -26px #00000073;
+  --window-shadow-focus: 0 1px 3px #0000004d, 0 18px 40px -12px #0000008c, 0 48px 96px -32px #000000a6;
+  --menu-shadow: 0 1px 2px #00000040, 0 16px 38px -10px #00000080;
+  /* Rim light: a lighter edge on top of the window, not a grey outline. */
+  --dark-window-edge: color-mix(in srgb, var(--on-surface) 9%, transparent);
+  --dark-window-edge-focus: color-mix(in srgb, var(--on-surface) 15%, transparent);
+  --dark-shell-edge: color-mix(in srgb, var(--on-surface) 11%, transparent);
+  --dark-control-edge: color-mix(in srgb, var(--on-surface) 11%, transparent);
+}
+
+/* ---------- Light glass ---------- */
+:root[data-translucency="on"] {
+  --glass-face: color-mix(in srgb, var(--surface) 58%, transparent);
+  --glass-window: color-mix(in srgb, var(--surface-high) 58%, transparent);
+  --glass-menu: color-mix(in srgb, var(--surface) 76%, transparent);
+  --glass-sidebar: color-mix(in srgb, var(--surface-lowest) 10%, transparent);
+  --glass-edge: color-mix(in srgb, var(--surface-lowest) 62%, transparent);
+  --glass-reflection: color-mix(in srgb, var(--surface-lowest) 95%, transparent);
+  --dock-surface: color-mix(in srgb, var(--surface) 38%, transparent);
+  --dock-edge: color-mix(in srgb, var(--surface-lowest) 70%, transparent);
+  --dock-backdrop-filter: blur(24px) saturate(1.8);
+  --dock-shadow: drop-shadow(0 12px 20px color-mix(in srgb, var(--on-surface) 16%, transparent));
+}
+
+/* ---------- Dark glass: cool-tinted, see-through, lit from the top edge ---------- */
+:root[data-theme="dark"][data-translucency="on"] {
+  --glass-face: color-mix(in srgb, color-mix(in srgb, var(--surface-high) 92%, var(--primary)) 48%, transparent);
+  --glass-window: color-mix(in srgb, color-mix(in srgb, var(--surface-high) 92%, var(--primary)) 40%, transparent);
+  --glass-menu: color-mix(in srgb, color-mix(in srgb, var(--surface-container) 94%, var(--primary)) 78%, transparent);
+  --glass-sidebar: color-mix(in srgb, var(--on-surface) 2%, transparent);
+  --glass-edge: color-mix(in srgb, var(--on-surface) 15%, transparent);
+  --glass-reflection: color-mix(in srgb, var(--on-surface) 28%, transparent);
+  --dark-window-edge: color-mix(in srgb, var(--on-surface) 12%, transparent);
+  --dark-window-edge-focus: color-mix(in srgb, var(--on-surface) 20%, transparent);
+  --dark-shell-edge: color-mix(in srgb, var(--on-surface) 14%, transparent);
+  --window-shadow: 0 1px 2px #00000033, 0 10px 26px -10px #0000005c, 0 26px 52px -26px #00000066;
+  --window-shadow-focus: 0 1px 3px #00000040, 0 18px 40px -12px #00000080, 0 48px 96px -32px #0000009e;
+  --menu-shadow: 0 1px 2px #00000033, 0 16px 38px -10px #00000073;
+  --dock-surface: color-mix(in srgb, color-mix(in srgb, var(--surface-high) 92%, var(--primary)) 44%, transparent);
+  --dock-edge: color-mix(in srgb, var(--on-surface) 14%, transparent);
+  --dock-backdrop-filter: blur(20px) saturate(1.7) brightness(1.18);
+  --dock-shadow: drop-shadow(0 12px 22px #00000059);
+}

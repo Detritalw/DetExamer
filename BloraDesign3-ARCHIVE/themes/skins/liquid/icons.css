@@ -1,0 +1,166 @@
+/* 晶液 Liquid — icon styles, chosen in the demo bar (彩色 / 透明 / 磨砂, key G).
+ * All paint the LAYERED plates (icons.js PLATES), the way Icon Composer renders Liquid Glass
+ * icons: bold shapes filling ~70% of the tile, stacked back to front, each shape lit from its
+ * top (--cNt), front layers slightly translucent so overlaps mix, a faint glow made from the
+ * layer's own colour (#licon-layer-faint). Tiles are flat: no gradient, no gloss.
+ * Shape: Apple's icon outline — a 32% corner drawn as a superellipse (continuous curvature;
+ * measured against the HIG artwork, within 1px at 512px). The dock uses the same curve at
+ * 16px + 10px inset = 26px, so the two stay concentric.
+ *
+ *   liquid        彩色 — built on the ORIGINAL icons' palette (sampled from their artwork):
+ *                        mid-saturated glyph colours, three apps on a solid tile, each icon kept
+ *                        inside one hue family (no complementary accents). Tiles are pastel (L ≈ .9, C ≈ .06) rather
+ *                        than the original's near-white, so 彩色 never reads like 磨砂's white
+ *                        glass; dark appearance = muted dark tiles with the glyph colours lifted.
+ *   liquid-soft   彩色 · 柔和 — the previous attempt (low-chroma tile, tonal layers), kept for
+ *                              comparison.
+ *   liquid-clear  透明 — the tile is a piece of the glass (backdrop blurred, faintly smoked),
+ *                        layers of white glass at rising opacity (Apple's clear appearance).
+ *   liquid-frost  磨砂 — white frosted glass carrying the coloured layers.
+ *
+ * Mode variables: --c1…--c3 layer colours back to front (+ --c1t…--c3t lit tops), --cm marks,
+ * --cw white material; --fb / --fa paint an icon that only has the flat glyph (no plate yet).
+ */
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"]) .app-icon {
+  --lift: max(0, cos(calc((var(--ih) - 85) * 1deg)));
+  border-radius: 32%;
+  corner-shape: superellipse(1.37);
+  box-shadow: 0 2px 6px -2px oklch(.25 .03 var(--ih) / .28);
+}
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"])[data-theme="dark"] .app-icon { box-shadow: 0 2px 6px -2px oklch(0 0 0 / .5); }
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"]) .app-icon[data-plate] .flat { display: none; }
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"]) .app-icon[data-plate] .layered { display: inline; }
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"]) .L { filter: url(#licon-layer-faint); }
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"])[data-theme="dark"] .L { filter: drop-shadow(0 .8px .6px oklch(0 0 0 / .35)); }
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"]) .g-base { color: var(--fb); }
+:is([data-icon-mode="liquid"], [data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"]) .g-accent { color: var(--fa); }
+
+/* ---------- 彩色: the original palette ----------
+ * Each app names its colours once (--pt tile, --p1…--p3 layers, --pm marks, --pw white
+ * material) in the light appearance; the mode derives the rest. An app without an entry gets
+ * the generic pale-tile recipe from its hue. */
+[data-icon-mode="liquid"] .app-icon {
+  --ih: var(--t-liquid-h, var(--ih0)); --ic: var(--t-liquid-c, var(--ic0));
+  --pt: oklch(.9 calc(.055 * var(--ic)) var(--ih));
+  --p1: oklch(calc(.74 + .06 * var(--lift)) calc(.14 * var(--ic)) var(--ih));
+  --p2: oklch(calc(.8 + .05 * var(--lift)) calc(.13 * var(--ic)) var(--ih));
+  --p3: oklch(calc(.87 + .04 * var(--lift)) calc(.1 * var(--ic)) var(--ih));
+  --pm: oklch(.6 calc(.15 * var(--ic)) var(--ih));
+  --pw: oklch(.995 .005 var(--ih));
+  background: var(--pt);
+  --c1: var(--p1);
+  --c2: oklch(from var(--p2) l c h / .95);
+  --c3: oklch(from var(--p3) l c h / .94);
+  --cm: var(--pm); --cw: var(--pw);
+  --c1t: oklch(from var(--c1) calc(l + .04) c h / alpha);
+  --c2t: oklch(from var(--c2) calc(l + .04) c h / alpha);
+  --c3t: oklch(from var(--c3) calc(l + .03) c h / alpha);
+  --fb: var(--c1); --fa: var(--c3);
+}
+/* dark: every tile a muted dark tint of its own colour, glyph colours lifted to stay bright */
+[data-icon-mode="liquid"][data-theme="dark"] .app-icon {
+  background: oklch(from var(--pt) .32 calc(.04 - .025 * max(0, cos(calc((h - 95) * 1deg)))) h);
+  --c1: oklch(from var(--p1) max(l, .7) c h);
+  --c2: oklch(from var(--p2) max(l, .7) c h / .95);
+  --c3: oklch(from var(--p3) max(l, .7) c h / .94);
+  /* flatten top-lit gradients: no visible bright-to-brighter shift on dark tiles */
+  --c1t: var(--c1); --c2t: var(--c2); --c3t: var(--c3);
+}
+/* Hue families: each icon stays within ~30° (tile, glyph, details) — no complementary accents.
+ * Pastel tiles sit around the wheel: apricot 65 · lemon 100 · mint 160 · cyan 210 · sky 240 ·
+ * indigo 275 · violet 300 · pink 340, slate for terminal / settings; solid: blue, green, red. */
+[data-icon-mode="liquid"] [data-app-icon="launcher"] { --pt: oklch(.93 .025 265); }
+[data-icon-mode="liquid"] [data-app-icon="launcher"] .p1 { fill: oklch(.8 .11 205 / .9); }
+[data-icon-mode="liquid"] [data-app-icon="launcher"] .p2 { fill: oklch(.82 .13 68 / .9); }
+[data-icon-mode="liquid"] [data-app-icon="launcher"] .p3 { fill: oklch(.74 .13 345 / .9); }
+[data-icon-mode="liquid"] [data-app-icon="launcher"] .p4 { fill: oklch(.72 .13 268 / .9); }
+[data-icon-mode="liquid"] [data-app-icon="instances"] { --pt: oklch(.61 .17 262); --p2: oklch(.93 .035 254); --p3: oklch(.95 .03 254); --pm: oklch(.72 .12 256); }
+[data-icon-mode="liquid"] [data-app-icon="files"] { --pt: oklch(.92 .05 62); --p1: oklch(.72 .15 55); --p3: oklch(.8 .15 66); --pw: oklch(.98 .02 75); }
+[data-icon-mode="liquid"] [data-app-icon="terminal"] { --pt: oklch(.88 .022 255); --p1: oklch(.48 .032 252); --pw: #fff; --pm: oklch(.76 .1 235); }
+[data-icon-mode="liquid"][data-theme="dark"] [data-app-icon="terminal"] { --c1: oklch(.27 .035 245); }
+[data-icon-mode="liquid"] [data-app-icon="editor"] { --pt: oklch(.91 .05 342); --p1: oklch(.8 .08 340); --p3: oklch(.78 .09 340); --pm: oklch(.6 .17 335); --pw: oklch(.995 .004 340); }
+[data-icon-mode="liquid"] [data-app-icon="backups"] { --pt: oklch(.69 .13 168); --p1: oklch(.88 .09 166); --pm: oklch(.6 .12 168); --pw: oklch(.97 .03 166); }
+[data-icon-mode="liquid"] [data-app-icon="monitor"] { --pt: oklch(.91 .055 160); --p1: oklch(.995 .006 160); --p2: oklch(.86 .08 160); --pw: oklch(.62 .13 160); }
+[data-icon-mode="liquid"] [data-app-icon="tasks"] { --pt: oklch(.95 .06 102); --p1: oklch(.87 .1 98); --p3: oklch(.82 .035 100); --pm: oklch(.68 .15 145); --pw: oklch(.995 .006 100); }
+[data-icon-mode="liquid"] [data-app-icon="tasks"] .Lm path:nth-child(2) { fill: oklch(.74 .14 70); }
+[data-icon-mode="liquid"] [data-app-icon="settings"] { --pt: oklch(.84 .028 258); --p1: oklch(.6 .04 252); --p2: oklch(.76 .03 256); --p3: oklch(.95 .01 252); }
+[data-icon-mode="liquid"][data-theme="dark"] [data-app-icon="settings"] { --c1: oklch(.88 .04 236); --c2: oklch(.47 .047 242 / .95); --c3: oklch(.97 .015 242 / .94); }
+[data-icon-mode="liquid"] [data-app-icon="nodes"] { --pt: oklch(.91 .05 240); --p1: oklch(.8 .07 245); --pm: oklch(.99 .005 240); }
+[data-icon-mode="liquid"] [data-app-icon="nodes"] .L2 path:nth-child(1) { fill: oklch(.64 .14 255); }
+[data-icon-mode="liquid"] [data-app-icon="nodes"] .L2 path:nth-child(2) { fill: oklch(.71 .12 225); }
+[data-icon-mode="liquid"] [data-app-icon="nodes"] .L2 path:nth-child(3) { fill: oklch(.6 .15 280); }
+[data-icon-mode="liquid"] [data-app-icon="users"] { --pt: oklch(.91 .05 300); --p1: oklch(.79 .1 322); --p2: oklch(.6 .155 296); }
+[data-icon-mode="liquid"] [data-app-icon="docker"] { --pt: oklch(.91 .05 212); --p1: oklch(.62 .13 245); --pm: oklch(.97 .02 215); }
+[data-icon-mode="liquid"] [data-app-icon="docker"] .L2 path:nth-child(1) { fill: oklch(.72 .11 215); }
+[data-icon-mode="liquid"] [data-app-icon="docker"] .L2 path:nth-child(2) { fill: oklch(.67 .12 232); }
+[data-icon-mode="liquid"] [data-app-icon="system"] { --pt: oklch(.91 .05 275); --p1: oklch(.74 .06 275); --p2: oklch(.63 .14 278); --p3: oklch(.93 .04 278); }
+[data-icon-mode="liquid"] [data-app-icon="extensions"] { --pt: oklch(.65 .18 20); --p1: oklch(.93 .035 27); --p2: oklch(.62 .17 18); --pm: oklch(.98 .01 27); }
+
+/* ---------- 彩色 · 柔和 (previous attempt, for comparison) ---------- */
+[data-icon-mode="liquid-soft"] .app-icon {
+  --ih: var(--t-liquid-h, var(--ih0)); --ic: var(--t-liquid-c, var(--ic0));
+  --tl: calc(.7 + .08 * var(--lift)); --tc: calc(.095 * var(--ic));
+  background: oklch(var(--tl) var(--tc) var(--ih));
+  --c1: oklch(calc(var(--tl) + .09) calc(var(--tc) * .92) var(--ih) / .92);
+  --c2: oklch(calc(var(--tl) + .18) calc(var(--tc) * .72) var(--ih) / .94);
+  --c3: oklch(.96 calc(var(--tc) * .22) var(--ih) / .97);
+  --c1t: oklch(calc(var(--tl) + .12) calc(var(--tc) * .92) var(--ih) / .92);
+  --c2t: oklch(calc(var(--tl) + .21) calc(var(--tc) * .72) var(--ih) / .94);
+  --c3t: oklch(.985 calc(var(--tc) * .15) var(--ih) / .97);
+  --cm: oklch(calc(var(--tl) - .1) calc(var(--tc) * 1.15) var(--ih));
+  --cw: oklch(.985 calc(var(--tc) * .12) var(--ih));
+  --fb: var(--c3); --fa: var(--c1);
+}
+[data-icon-mode="liquid-soft"][data-theme="dark"] .app-icon { --tl: calc(.6 + .08 * var(--lift)); }
+
+/* ---------- 透明 ---------- */
+[data-icon-mode="liquid-clear"] .app-icon {
+  --ih: var(--t-liquid-clear-h, var(--ih0)); --ic: var(--t-liquid-clear-c, var(--ic0));
+  background: linear-gradient(180deg, oklch(1 0 0 / .14), transparent 60%), oklch(.42 .02 var(--hue, 260) / .26);
+  -webkit-backdrop-filter: blur(10px) saturate(1.8);
+  backdrop-filter: blur(10px) saturate(1.8);
+  --c1: oklch(1 0 0 / .34); --c2: oklch(1 0 0 / .52); --c3: oklch(1 0 0 / .8);
+  --c1t: oklch(1 0 0 / .46); --c2t: oklch(1 0 0 / .66); --c3t: oklch(1 0 0 / .92);
+  --cm: oklch(.3 .02 var(--ih) / .55);
+  --cw: oklch(1 0 0 / .82);
+  --fb: oklch(1 0 0 / .82); --fa: oklch(1 0 0 / .42);
+}
+[data-icon-mode="liquid-clear"][data-theme="dark"] .app-icon { background: linear-gradient(180deg, oklch(1 0 0 / .1), transparent 60%), oklch(.3 .015 var(--hue, 260) / .42); }
+
+/* ---------- 磨砂 ---------- */
+[data-icon-mode="liquid-frost"] .app-icon {
+  --ih: var(--t-liquid-frost-h, var(--ih0)); --ic: var(--t-liquid-frost-c, var(--ic0));
+  background: linear-gradient(180deg, oklch(1 0 0 / .3), transparent 65%), oklch(.99 .004 var(--hue, 260) / .6);
+  -webkit-backdrop-filter: blur(10px) saturate(1.8);
+  backdrop-filter: blur(10px) saturate(1.8);
+  --c1: oklch(calc(.64 + .1 * var(--lift)) calc(.19 * var(--ic)) calc(var(--ih) - 8) / .86);
+  --c2: oklch(calc(.73 + .08 * var(--lift)) calc(.17 * var(--ic)) var(--ih) / .82);
+  --c3: oklch(calc(.82 + .06 * var(--lift)) calc(.13 * var(--ic)) calc(var(--ih) + 8) / .82);
+  --c1t: oklch(from var(--c1) calc(l + .07) c calc(h + 6) / alpha);
+  --c2t: oklch(from var(--c2) calc(l + .06) c calc(h + 6) / alpha);
+  --c3t: oklch(from var(--c3) calc(l + .05) c calc(h + 6) / alpha);
+  --cm: oklch(.5 calc(.2 * var(--ic)) var(--ih) / .9);
+  --cw: oklch(.98 calc(.02 * var(--ic)) var(--ih) / .9);
+  --fb: var(--c1); --fa: var(--c3);
+}
+[data-icon-mode="liquid-frost"][data-theme="dark"] .app-icon { background: linear-gradient(180deg, oklch(1 0 0 / .08), transparent 65%), oklch(.3 .012 var(--hue, 260) / .62); }
+
+/* ---------- tones for 柔和 / 透明 / 磨砂 (彩色 names its own colours above) ---------- */
+/* ink (terminal): a black screen; silver tile in light, graphite in dark */
+:is([data-icon-mode="liquid-soft"], [data-icon-mode="liquid-clear"], [data-icon-mode="liquid-frost"]) .app-icon[data-tone="ink"] { --c1: oklch(.22 .012 var(--ih) / .96); --c1t: oklch(.3 .014 var(--ih) / .96); --cw: #fff; --cm: oklch(.8 .17 150); }
+[data-icon-mode="liquid-soft"] .app-icon[data-tone="ink"] { background: oklch(.9 .006 var(--ih)); }
+[data-icon-mode="liquid-soft"][data-theme="dark"] .app-icon[data-tone="ink"] { background: oklch(.36 .01 var(--ih)); --c1: oklch(.14 .01 var(--ih)); --c1t: oklch(.2 .012 var(--ih)); }
+[data-icon-mode="liquid-clear"] .app-icon[data-tone="ink"] { --c1: oklch(.2 .01 var(--ih) / .5); --c1t: oklch(.3 .01 var(--ih) / .5); --cw: oklch(1 0 0 / .85); --cm: oklch(1 0 0 / .7); }
+/* neutral (settings) */
+[data-icon-mode="liquid-soft"] .app-icon[data-tone="neutral"] { background: oklch(.7 .01 var(--ih)); --c1: oklch(.96 .004 var(--ih)); --c1t: #fff; --c2: oklch(.4 .01 var(--ih) / .55); --c2t: oklch(.4 .01 var(--ih) / .45); --c3: oklch(.96 .004 var(--ih)); --c3t: #fff; }
+[data-icon-mode="liquid-soft"][data-theme="dark"] .app-icon[data-tone="neutral"] { background: oklch(.46 .012 var(--ih)); }
+[data-icon-mode="liquid-frost"] .app-icon[data-tone="neutral"] { --c1: oklch(.62 .012 var(--ih)); --c1t: oklch(.74 .01 var(--ih)); --c2: oklch(.42 .012 var(--ih)); --c2t: oklch(.5 .012 var(--ih)); --c3: oklch(.86 .006 var(--ih)); --c3t: oklch(.96 .004 var(--ih)); }
+[data-icon-mode="liquid-clear"] .app-icon[data-tone="neutral"] { --c1: oklch(1 0 0 / .52); --c1t: oklch(1 0 0 / .66); --c2: oklch(.3 .01 var(--ih) / .3); --c2t: oklch(.3 .01 var(--ih) / .25); --c3: oklch(1 0 0 / .8); --c3t: oklch(1 0 0 / .92); }
+/* spectrum (launcher): four colours, translucent so the overlaps mix */
+:is([data-icon-mode="liquid-soft"], [data-icon-mode="liquid-frost"]) .app-icon[data-tone="spectrum"] .p1 { fill: oklch(.66 .17 255 / .88); }
+:is([data-icon-mode="liquid-soft"], [data-icon-mode="liquid-frost"]) .app-icon[data-tone="spectrum"] .p2 { fill: oklch(.82 .16 80 / .88); }
+:is([data-icon-mode="liquid-soft"], [data-icon-mode="liquid-frost"]) .app-icon[data-tone="spectrum"] .p3 { fill: oklch(.74 .17 155 / .88); }
+:is([data-icon-mode="liquid-soft"], [data-icon-mode="liquid-frost"]) .app-icon[data-tone="spectrum"] .p4 { fill: oklch(.68 .2 25 / .88); }
+[data-icon-mode="liquid-clear"] .app-icon[data-tone="spectrum"] :is(.p1, .p2, .p3, .p4) { fill: oklch(1 0 0 / .55); }
+[data-icon-mode="liquid-soft"] .app-icon[data-tone="spectrum"] { background: oklch(.97 .004 var(--ih)); }
+[data-icon-mode="liquid-soft"][data-theme="dark"] .app-icon[data-tone="spectrum"] { background: oklch(.3 .01 var(--ih)); }

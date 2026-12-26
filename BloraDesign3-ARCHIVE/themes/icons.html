@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blora · 图标规范</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="core/app-icons.css">
+<link rel="stylesheet" href="skins/basic/icons.css">
+<link rel="stylesheet" href="skins/liquid/icons.css">
+<link rel="stylesheet" href="skins/paper/icons.css">
+<link rel="stylesheet" href="skins/instrument/icons.css">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0c0f; color: #eceef2; font: 13px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1400px; margin: 0 auto; padding: 44px 32px 72px; }
+  a { color: inherit; }
+  .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 28px; }
+  h1 { margin: 0 0 8px; font: 700 30px/1.2 -apple-system, "SF Pro Display", "PingFang SC", sans-serif; letter-spacing: -.6px; }
+  p { margin: 0; color: #a3a9b3; max-width: 860px; }
+  h2 { font-size: 17px; margin: 44px 0 14px; }
+  code { font: 12px "SF Mono", ui-monospace, Menlo, monospace; color: #d6dae0; background: #1a1d22; padding: 1px 5px; border-radius: 4px; }
+  pre { margin: 0; font: 12px/1.6 "SF Mono", ui-monospace, Menlo, monospace; color: #c9ced6; background: #121418; border: 1px solid #22252b; border-radius: 12px; padding: 14px 16px; overflow-x: auto; }
+
+  /* spec */
+  .spec { display: grid; grid-template-columns: 300px 1fr; gap: 28px; align-items: start; }
+  .plate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .plate figure { margin: 0; text-align: center; font-size: 11.5px; color: #8b929c; }
+  .plate svg { display: block; width: 100%; height: auto; border-radius: 10px; background: #15171b; margin-bottom: 6px; }
+  .plate figure.big { grid-column: 1 / -1; }
+  .rules { margin: 0; padding-left: 20px; color: #c9ced6; }
+  .rules li { margin: 0 0 8px; }
+  .rules b { color: #fff; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .steps > div { background: #121418; border: 1px solid #22252b; border-radius: 12px; padding: 14px 16px; color: #a3a9b3; }
+  .steps b { display: block; color: #fff; margin-bottom: 4px; }
+
+  /* matrix */
+  .matrix { display: grid; grid-template-columns: 96px repeat(12, minmax(0, 1fr)); border: 1px solid #24272d; border-radius: 16px; overflow: hidden; }
+  .matrix > div { display: grid; place-items: center; padding: 9px 2px; min-height: 66px; }
+  .matrix .head { min-height: 0; padding: 10px 2px; font-size: 11px; color: #a3a9b3; background: #131519; text-align: center; line-height: 1.35; }
+  .matrix .name { justify-items: start; padding-left: 12px; color: #c9ced6; background: #131519; font-size: 12px; }
+  .matrix .app-icon { --icon-size: 46px; }
+  .light { background: #eef0f3; } .dark { background: #17191d; }
+  /* glass modes need something behind them: a strip of the Liquid wallpaper */
+  .glass.light { background: linear-gradient(135deg, #dfe9ff, #f3d9f4 55%, #c9d6ff); }
+  .glass.dark { background: linear-gradient(135deg, #1b2140, #3a1f4f 55%, #1d2a52); }
+
+  .ramp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .ramp > section { border-radius: 16px; padding: 16px 18px; display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+  .ramp h3 { width: 100%; margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+  .ramp .light h3 { color: #4a5160; } .ramp .dark h3 { color: #a3a9b3; }
+  .tune { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; }
+  .tune .pair { display: flex; gap: 22px; padding: 18px 22px; border-radius: 16px; }
+  .tune figure { margin: 0; text-align: center; font-size: 11.5px; color: #5d6573; }
+  .tune .app-icon { --icon-size: 64px; margin-bottom: 6px; }
+</style>
+<script src="core/icons.js"></script>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div><h1>Blora 图标规范 · 一个源，六种模式</h1>
+      <p>每个应用只提供一份「底板」：矢量图形，加上色相、饱和系数和色调类型。六种图标模式（基础、档案、仪表，晶液的彩色、透明、磨砂）各是一套画法，从同一份底板自动生成，深浅色也自动跟随。新增图标只需要按规范画一份底板；个别模式效果不理想时，可以只给那一个模式做微调。晶液的三种样式正在试用新的<b>分层底板</b>（见下文），确认后其他模式也会改成从它生成。</p></div>
+    <a href="index.html">◂ 返回主题应用</a>
+  </div>
+
+  <h2>底板规范</h2>
+  <div class="spec">
+    <div class="plate" id="plate"></div>
+    <ol class="rules">
+      <li><b>画布 64 × 64，不画底板。</b>方形底板、圆角、阴影、玻璃都由各模式绘制；源文件只包含图形本身。</li>
+      <li><b>内容区 15–49。</b>图形放在居中的 34 单位见方区域内；圆形可放大到直径 36、横向矩形到 36 × 27，让不同形状看起来一样大。</li>
+      <li><b>两层：主层 + 辅层。</b>主层 <code>base</code> 是主轮廓，可以用 evenodd 镂空露出下面的辅层；辅层 <code>accent</code> 放次要细节，画在下面。线条统一用描边（3–4.4 单位），小于 28px 时系统自动加粗。</li>
+      <li><b>颜色只给三个值。</b><code>hue</code> 色相（0–360），<code>chroma</code> 饱和系数（0–1，乘以各模式自己的饱和度），<code>tone</code> 色调类型：默认彩色、<code>ink</code> 深色底（终端）、<code>neutral</code> 中性灰（设置）、<code>spectrum</code> 多色图形（应用面板）。具体颜色、明暗由模式决定。</li>
+      <li><b>手绘稿优先（可选）。</b>如果某个应用另有手绘的位图稿（浅色 + 深色两张），模式可以选择优先用它：「基础」就是这样——现有 14 个应用显示原图标，以后没有手绘稿的新图标自动用「基础」的生成画法。</li>
+      <li><b>微调两级。</b>一般用 <code>tune</code> 按模式覆盖色相 / 饱和；还不够时，给某个模式写一条只针对这个图标的样式规则。</li>
+    </ol>
+  </div>
+
+  <h2>分层底板（晶液试用）</h2>
+  <div class="spec">
+    <div class="plate" id="layers"></div>
+    <ol class="rules">
+      <li><b>照 Apple Icon Composer 的方式画。</b>形状要大、要简单，主体铺到 10–54（约占图标 70%），不用细线和小装饰。</li>
+      <li><b>从后到前分层：</b><code>l1</code>、<code>l2</code>、<code>l3</code>，最上面可以有一层小细节 <code>mark</code>。每层都是纯色平涂的形状，不画渐变、阴影和高光。</li>
+      <li><b>材质交给模式：</b>每层的颜色（前层更亮）、顶部受光、半透明叠色、用自身颜色做的光晕和一道很淡的高光边，都由模式统一加。纸、表盘这类白色材质标 <code>w</code>。</li>
+      <li><b>层要有前后关系：</b>前层压住后层一部分（文件夹前片压住纸、两个人前后错开），重叠处的叠色就是玻璃感的来源。</li>
+    </ol>
+  </div>
+
+  <h2>新增一个图标</h2>
+  <div class="steps">
+    <div><b>1 · 画底板</b>按上面的规范画两层 SVG 路径，放进 <code>GLYPHS</code>。</div>
+    <div><b>2 · 登记</b>在 <code>APPS</code> 里写名称、<code>hue</code>、<code>chroma</code>，需要时写 <code>tone</code>。</div>
+    <div><b>3 · 自动生成</b>六种模式 × 深浅色、所有尺寸立刻可用，不需要逐个主题适配。</div>
+    <div><b>4 · 检查与微调</b>在下面的矩阵里看效果；个别模式不满意再加 <code>tune</code> 或单条规则。</div>
+  </div>
+
+  <h2>六种模式</h2>
+  <div class="matrix" id="matrix"></div>
+
+  <h2>单个模式的微调</h2>
+  <div class="tune">
+    <div class="pair light glass" data-icon-mode="liquid-frost" data-theme="light" id="tune"></div>
+    <pre>// core/icons.js — 只改「晶液 · 磨砂」下的文件管理器：色相往红偏、饱和降一点
+files: { name: '文件管理器', hue: 75, chroma: 1,
+         tune: { 'liquid-frost': { hue: 55, chroma: .8 } } },
+
+/* 更细的调整：只对这一个模式里的这一个图标写一条规则 */
+[data-icon-mode="liquid-frost"] [data-app-icon="files"] .g-accent { color: …; }</pre>
+  </div>
+
+  <h2>尺寸检查</h2>
+  <div class="ramp" id="ramp"></div>
+</main>
+<script>
+  const B = window.BloraIcons;
+  const MODES = Object.keys(B.MODES);
+  const GLASS = new Set(['liquid-clear', 'liquid-frost']);
+  const order = ['launcher', 'instances', 'files', 'terminal', 'editor', 'backups', 'monitor', 'tasks', 'settings', 'nodes', 'users', 'docker', 'system', 'extensions', 'sample'];
+  // A would-be new app with only the vector base plate (no hand-made artwork): every mode,
+  // 基础 included, has to generate it.
+  B.APPS.sample = { name: '新应用（示例）', hue: 215, chroma: 1 };
+  B.GLYPHS.sample = { accent: B.GLYPHS.docker.accent, base: B.GLYPHS.docker.base };
+  const cell = (mode, theme, inner, tag = 'div', extra = '') => `<${tag} class="${theme}${GLASS.has(mode) ? ' glass' : ''}" data-icon-mode="${mode}" data-theme="${theme}"${extra}>${inner}</${tag}>`;
+
+  /* base plate diagrams: the source of one icon, its two layers, and the live area */
+  const grid = Array.from({ length: 9 }, (_, i) => `<path d="M${i * 8} 0V64M0 ${i * 8}H64" stroke="#2a2e35" stroke-width=".3"/>`).join('');
+  const area = '<rect x="15" y="15" width="34" height="34" fill="none" stroke="#5b8cff" stroke-width=".5" stroke-dasharray="1.5 1.5"/>';
+  const layer = (body, color) => `<g style="color:${color}" fill="currentColor">${body.replace(/class="s"/g, 'class="s" stroke="currentColor"')}</g>`;
+  const svg = (inner, cap, big) => `<figure${big ? ' class="big"' : ''}><svg viewBox="0 0 64 64">${grid}${inner}${area}</svg>${cap}</figure>`;
+  const g = B.GLYPHS.backups;
+  document.getElementById('plate').innerHTML =
+    svg(layer(g.accent, '#7d8796') + layer(g.base, '#eceef2'), '底板（备份与计划）：主层白、辅层灰，虚线为内容区', true)
+    + svg(layer(g.base, '#eceef2'), '主层 base') + svg(layer(g.accent, '#7d8796'), '辅层 accent')
+    + svg('<rect x="15" y="15" width="34" height="34" rx="5" fill="#5b8cff22"/><circle cx="32" cy="32" r="18" fill="none" stroke="#5b8cff" stroke-width=".4"/><rect x="14" y="18.5" width="36" height="27" rx="4" fill="none" stroke="#5b8cff" stroke-width=".4"/>', '形状参考');
+
+  const area2 = '<rect x="10" y="10" width="44" height="44" fill="none" stroke="#5b8cff" stroke-width=".5" stroke-dasharray="1.5 1.5"/>';
+  const svgL = (inner, cap, big) => `<figure${big ? ' class="big"' : ''}><svg viewBox="0 0 64 64">${grid}${inner}${area2}</svg>${cap}</figure>`;
+  const pl = B.PLATES.files, grey = (body, c) => `<g fill="${c}" opacity=".9">${body.replace(/class="w"/g, '')}</g>`;
+  document.getElementById('layers').innerHTML =
+    svgL(grey(pl.l1, '#4f6fa8') + grey(pl.l2, '#eceef2') + grey(pl.l3, '#8fb0ea'), '分层底板（文件管理器）：l1 后片、l2 纸（w）、l3 前片；虚线为 10–54', true)
+    + svgL(grey(pl.l1, '#4f6fa8'), 'l1') + svgL(grey(pl.l2, '#eceef2'), 'l2 · w') + svgL(grey(pl.l3, '#8fb0ea'), 'l3');
+
+  let html = '<div class="head"></div>' + MODES.map(m => `<div class="head">${B.MODES[m]}<br>浅色</div><div class="head">${B.MODES[m]}<br>深色</div>`).join('');
+  for (const id of order) {
+    html += `<div class="name">${B.APPS[id].name}</div>`;
+    for (const m of MODES) for (const t of ['light', 'dark']) html += cell(m, t, B.render(id));
+  }
+  document.getElementById('matrix').innerHTML = html;
+
+  const tuned = B.render('files').replace('--ic0:1', '--ic0:1;--t-liquid-frost-h:55;--t-liquid-frost-c:.8');
+  document.getElementById('tune').innerHTML = `<figure>${B.render('files')}<br>自动结果</figure><figure>${tuned}<br>加 tune 之后</figure>`;
+
+  const sized = (id, s) => B.render(id).replace('style="', `style="--icon-size:${s}px;`);
+  const ramp = ['files', 'terminal', 'nodes', 'backups', 'instances', 'monitor'];
+  document.getElementById('ramp').innerHTML = MODES.map(m => ['light', 'dark'].map(t =>
+    cell(m, t, `<h3>${B.MODES[m]} · ${t === 'light' ? '浅色' : '深色'}</h3>${[16, 22, 32, 48, 64, 96].map((s, i) => sized(ramp[i], s)).join('')}`, 'section')).join('')).join('');
+</script>
+</body>
+</html>

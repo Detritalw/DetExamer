@@ -1,0 +1,50 @@
+/* 档案 Archive (id: paper) — app icon paint. Each icon is a small printed card: smooth stock tinted
+ * with the app hue, a hairline edge and a contact shadow. The glyph is printed in two inks,
+ * risograph style — the main shape in ink, the accent in the app's spot colour, slightly
+ * off-register — and multiplied into the card.
+ * Dark mode is a charcoal card with chalk and pastel chalk: designed, not inverted.
+ * Self-contained (no variables from paper.css) so the icon gallery can render it alone.
+ */
+[data-icon-mode="paper"] .app-icon { --ih: var(--t-paper-h, var(--ih0)); --ic: var(--t-paper-c, var(--ic0)); }
+[data-icon-mode="paper"] .app-icon {
+  --u: calc(var(--icon-size, 48px) / 48);
+  border-radius: 21%;
+  background: linear-gradient(172deg, oklch(.975 calc(.024 * var(--ic)) var(--ih)), oklch(.945 calc(.042 * var(--ic)) var(--ih)));
+  box-shadow: inset 0 0 0 1px oklch(.32 .03 70 / .15), 0 calc(var(--u) * .6) 0 oklch(.3 .04 60 / .07), 0 calc(var(--u) * 1.6) calc(var(--u) * 3) calc(var(--u) * -1) oklch(.3 .04 60 / .24);
+}
+[data-icon-mode="paper"] .app-glyph { mix-blend-mode: multiply; }
+[data-icon-mode="paper"] .g-base { color: oklch(.27 .035 var(--ih)); }
+[data-icon-mode="paper"] .g-accent { color: oklch(.7 calc(.165 * var(--ic)) var(--ih)); transform: translate(.9px, .75px); }
+
+/* Ink card (terminal): black stock, chalk-white print, green spot. */
+[data-icon-mode="paper"] .app-icon[data-tone="ink"] { background: linear-gradient(172deg, oklch(.3 .014 var(--ih)), oklch(.23 .012 var(--ih))); }
+[data-icon-mode="paper"] .app-icon[data-tone="ink"] .app-glyph { mix-blend-mode: normal; }
+[data-icon-mode="paper"] .app-icon[data-tone="ink"] .g-base { color: oklch(.95 .012 85); }
+[data-icon-mode="paper"] .app-icon[data-tone="ink"] .g-accent { color: oklch(.8 .15 150); }
+/* Neutral card (settings): grey stock. */
+[data-icon-mode="paper"] .app-icon[data-tone="neutral"] { background: linear-gradient(172deg, oklch(.94 .006 var(--ih)), oklch(.89 .008 var(--ih))); }
+[data-icon-mode="paper"] .app-icon[data-tone="neutral"] .g-accent { color: oklch(.62 .02 var(--ih)); }
+/* Spectrum (launcher): white stock, four riso inks that overprint where they meet. */
+[data-icon-mode="paper"] .app-icon[data-tone="spectrum"] { background: linear-gradient(172deg, oklch(.99 .005 85), oklch(.96 .01 85)); }
+[data-icon-mode="paper"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(1) { color: oklch(.47 .16 262); }
+[data-icon-mode="paper"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(2) { color: oklch(.66 .2 18); }
+[data-icon-mode="paper"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(1) { color: oklch(.86 .16 92); }
+[data-icon-mode="paper"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(2) { color: oklch(.66 .12 190); }
+
+/* ---------- Dark: charcoal card, chalk ---------- */
+[data-icon-mode="paper"][data-theme="dark"] .app-icon {
+  background: linear-gradient(172deg, oklch(.33 calc(.032 * var(--ic)) var(--ih)), oklch(.27 calc(.026 * var(--ic)) var(--ih)));
+  box-shadow: inset 0 0 0 1px oklch(.95 .01 85 / .1), 0 calc(var(--u) * .6) 0 oklch(0 0 0 / .3), 0 calc(var(--u) * 1.6) calc(var(--u) * 3.5) calc(var(--u) * -1) oklch(0 0 0 / .55);
+}
+[data-icon-mode="paper"][data-theme="dark"] .app-glyph { mix-blend-mode: screen; }
+[data-icon-mode="paper"][data-theme="dark"] .g-base { color: oklch(.93 .014 85); }
+[data-icon-mode="paper"][data-theme="dark"] .g-accent { color: oklch(.74 calc(.13 * var(--ic)) var(--ih)); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="ink"] { background: linear-gradient(172deg, oklch(.21 .01 var(--ih)), oklch(.16 .008 var(--ih))); box-shadow: inset 0 0 0 1px oklch(.95 .01 85 / .16), 0 calc(var(--u) * 1.6) calc(var(--u) * 3.5) calc(var(--u) * -1) oklch(0 0 0 / .6); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="ink"] .g-accent { color: oklch(.78 .14 150); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="neutral"] { background: linear-gradient(172deg, oklch(.4 .008 var(--ih)), oklch(.34 .008 var(--ih))); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="neutral"] .g-accent { color: oklch(.72 .012 var(--ih)); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="spectrum"] { background: linear-gradient(172deg, oklch(.3 .008 260), oklch(.25 .008 260)); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(1) { color: oklch(.72 .12 258); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-base path:nth-child(2) { color: oklch(.74 .14 22); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(1) { color: oklch(.86 .12 92); }
+[data-icon-mode="paper"][data-theme="dark"] .app-icon[data-tone="spectrum"] .g-accent path:nth-child(2) { color: oklch(.76 .1 185); }
