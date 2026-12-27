@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { useFocusMode, useLeaveFocusCallback } from "../../focus";
 import { useIsExitingLayer } from "../RouteTransition";
 import { QuestionMaterial } from "../QuestionMaterial";
+import { QuestionFigures } from "../CroppedFigure";
 import { TYPE_LABEL, answerText } from "./types";
 import { FocusBar } from "./FocusBar";
 import { BloraPageLoader } from "../BloraLoader";
@@ -17,7 +18,7 @@ interface DueItem {
     stem: string;
     material: string | null;
     materialGroup?: string | null;
-    options: { key: string; text: string }[];
+    options: { key: string; text: string }[]; figures?: Array<{ label?: string; bbox: number[]; sourceUrl: string }>;
     answer: unknown;
     explanation: string | null;
     knowledgePoints: string[];
@@ -110,6 +111,7 @@ export function ReviewRunner({ onExit }: { onExit: () => void }) {
             {item.question.knowledgePoints.map((k) => <span key={k} className="pill">{k}</span>)}
           </div>
           <QuestionMaterial material={item.question.material} groupLabel={reviewGroupLabel} />
+          <QuestionFigures figures={item.question.figures} />
           <div className="q-stem">{item.question.stem}</div>
           {item.question.options.length > 0 && (
             <div className="stack" style={{ marginTop: 14, gap: 8 }}>

@@ -12,14 +12,17 @@ export interface Question {
   material: string | null;
   materialGroup?: string | null;
   options: OptionItem[];
+  figures?: Array<{ label?: string; bbox: number[]; sourceUrl: string }>;
   knowledgePoints: string[];
   difficulty: number | null;
   score?: number | null;
+  suggestedTimeSec?: number | null;
 }
 
 export interface SessionResponse {
   answer: unknown;
   confidence: string | null;
+  timeMs?: number | null;
   isCorrect: number | null;
   selfGrade: string | null;
   aiFeedback: string | null;
@@ -29,6 +32,7 @@ export interface SessionResponse {
   answered: boolean;
   draft?: boolean;
   officialAnswer?: unknown;
+  pastStudentAnswer?: string | null;
   explanation?: string | null;
   answerStatus?: string | null;
 }
@@ -40,6 +44,10 @@ export interface AttemptSession {
   finished: boolean;
   title: string;
   paper: { id: string; title: string; subject: string | null; status: string } | null;
+  examDurationMin?: number | null;
+  examDurationSec?: number | null;
+  examDurationSource?: string | null;
+  plannedBudgetSec?: number | null;
   startedAt: string;
   finishedAt: string | null;
   elapsedSec: number;
@@ -91,9 +99,28 @@ export function answerText(a: unknown): string {
 }
 
 export function formatElapsed(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/** Human-friendly duration like “2 分钟” / “1 分 30 秒” / “45 秒”. */
+export function formatDurationText(sec: number): string {
+  const safe = Math.max(0, Math.round(sec));
+  if (safe < 60) return `${safe} 秒`;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return s === 0 ? `${m} 分钟` : `${m} 分 ${s} 秒`;
+}
+
+/** Short label for chips / answer sheet cells, e.g. “3分”, “1.5分”, “45秒”. */
+export function formatShortDuration(sec: number): string {
+  const safe = Math.max(0, Math.round(sec));
+  if (safe % 60 === 0) return `${safe / 60}分`;
+  if (safe < 60) return `${safe}秒`;
+  const minutes = Math.round((safe / 60) * 10) / 10;
+  return `${minutes}分`;
 }
 
 export function isUnansweredValue(ans: unknown): boolean {

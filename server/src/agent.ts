@@ -2,7 +2,7 @@ import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { IntelligentBloraAgent } from "./blora-sdk.js";
-import type { AppConfig } from "./config.js";
+import { localServerBaseUrl, type AppConfig } from "./config.js";
 import type { DB } from "./db.js";
 import { getActiveConnection } from "./crewrouter.js";
 import { getAgentSettings } from "./agent-settings.js";
@@ -183,7 +183,7 @@ export class AgentManager {
         settings.textModel || this.config.devProvider?.model || settings.visionModel || "default";
       return {
         kind: "openai-compatible",
-        baseUrl: `http://127.0.0.1:${this.config.port}/gateway/v1`,
+        baseUrl: `${localServerBaseUrl(this.config)}/gateway/v1`,
         apiKey: key,
         model,
       };
@@ -500,6 +500,7 @@ export class AgentManager {
       let structured: unknown = undefined;
       let finishReason: string | undefined;
       let toolCount = 0;
+      let runError: string | undefined;
       const completedTexts: string[] = [];
       try {
         for await (const event of run.events()) {
@@ -514,6 +515,9 @@ export class AgentManager {
           if (event.type === "tool.requested") toolCount++;
           if (event.type === "model.response.completed" && typeof payload?.finish_reason === "string") {
             finishReason = payload.finish_reason;
+          }
+          if (event.type === "run.failed" && typeof payload?.error === "string") {
+            runError = payload.error;
           }
           if (event.type === "structured.output" && payload && "value" in payload) structured = payload.value;
           if (wantUi && options.onUiEvent) {
@@ -542,6 +546,12 @@ export class AgentManager {
           }
         }
         const outcome = await run.wait();
+        // Surface provider/transport failures instead of pretending the model returned empty text.
+        if (outcome.status !== "completed") {
+          const detail = runError || "无详细错误信息";
+          console.error(`[blora] run ${outcome.runId} ended with status=${outcome.status}: ${detail}`);
+          throw new Error(`AI 运行未成功完成（status=${outcome.status}，模型 ${resolvedModel}）：${detail}`);
+        }
         const text = outcome.finalText || completedTexts.join("\n\n") || streamed;
         return { text, structured, sessionId: session.id, runId: outcome.runId, finishReason, toolCount, streamedText: streamed };
       } finally {

@@ -65,6 +65,7 @@ export function ignoredFileReason(relPath: string): string | null {
   if ([".ds_store", "thumbs.db", "desktop.ini"].includes(name.toLowerCase())) return "系统元数据文件";
   const ext = path.extname(name).toLowerCase();
   if ([".tmp", ".part", ".crdownload", ".download", ".swp"].includes(ext)) return "未完成的临时文件";
+  if (ext === ".zip") return "ZIP 压缩包需作为上传文件直接上传以自动解压";
   if (!SUPPORTED_EXTS.has(ext)) return `暂不支持的文件类型（${ext || "无扩展名"}）`;
   return null;
 }

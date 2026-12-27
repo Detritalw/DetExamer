@@ -4,7 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
-import type { AppConfig } from "./config.js";
+import { localServerBaseUrl, type AppConfig } from "./config.js";
 import type { DB } from "./db.js";
 import { SESSION_COOKIE, getSessionUser } from "./auth.js";
 import {
@@ -69,8 +69,10 @@ export class BloraWebManager {
     server.on("upgrade", (req, socket, head) => this.handleUpgrade(req, socket as net.Socket, head));
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(this.config.bloraWebProxyPort, "0.0.0.0", () => resolve());
+      server.listen(this.config.bloraWebProxyPort, this.config.bloraWebProxyHost || "0.0.0.0", () => resolve());
     });
+    const addr = server.address();
+    if (addr && typeof addr === "object") this.config.bloraWebProxyPort = addr.port;
     this.proxyServer = server;
   }
 
@@ -385,9 +387,7 @@ export class BloraWebManager {
   }
 
   private mcpBaseUrl(): string {
-    const host = this.config.host === "0.0.0.0" || this.config.host === "::" ? "127.0.0.1" : this.config.host;
-    const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-    return `http://${urlHost}:${this.config.port}`;
+    return localServerBaseUrl(this.config);
   }
 
   /**
@@ -488,7 +488,7 @@ export class BloraWebManager {
       // Dev fallback without CrewRouter: point Blora at DetExam's local model gateway.
       const key = this.keys.issue(userId);
       env.BLORA_PROVIDER = "openai";
-      env.OPENAI_BASE_URL = `http://127.0.0.1:${this.config.port}/gateway/v1`;
+      env.OPENAI_BASE_URL = `${localServerBaseUrl(this.config)}/gateway/v1`;
       env.OPENAI_API_KEY = key;
     }
     fs.mkdirSync(this.home, { recursive: true });
@@ -499,6 +499,12 @@ export class BloraWebManager {
       { env, stdio: ["ignore", "pipe", "pipe"] },
     );
     let log = "";
+    child.on("error", (err) => {
+      if (this.child === child) {
+        this.child = null;
+        this.lastError = `Blora 启动失败：${err.message}`;
+      }
+    });
     child.stdout?.on("data", (d) => {
       log = (log + String(d)).slice(-2000);
     });

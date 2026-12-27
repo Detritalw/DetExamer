@@ -134,8 +134,10 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
   const finished = attempt.finished_at != null;
   const examMode = Number(attempt.exam_mode ?? 0) === 1;
   const paper = db
-    .prepare("SELECT id, title, subject, status FROM papers WHERE id = ? AND user_id = ?")
-    .get(attempt.paper_id, userId) as { id: string; title: string; subject: string | null; status: string } | undefined;
+    .prepare("SELECT id, title, subject, status, exam_duration_min, exam_duration_source FROM papers WHERE id = ? AND user_id = ?")
+    .get(attempt.paper_id, userId) as
+    | { id: string; title: string; subject: string | null; status: string; exam_duration_min?: number | null; exam_duration_source?: string | null }
+    | undefined;
 
   const rows = db
     .prepare("SELECT * FROM responses WHERE attempt_id = ? AND user_id = ?")
@@ -153,6 +155,7 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
       responses[q.id] = {
         answer: parsedAnswer,
         confidence: r.confidence,
+        timeMs: r.time_ms,
         gradedBy: "draft",
         answered,
         draft: true,
@@ -170,13 +173,23 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
         gradedBy,
         answered: gradedBy === "pending" ? answered : answered || r.is_correct != null,
         ...(finished || gradedBy !== "draft"
-          ? { officialAnswer: safeParse<unknown>(q.answer_json, null), explanation: q.explanation, answerStatus: q.answer_status }
+          ? { officialAnswer: safeParse<unknown>(q.answer_json, null), explanation: q.explanation, answerStatus: q.answer_status, pastStudentAnswer: q.student_answer ?? null }
           : {}),
       };
     }
   }
 
   const hideAnswers = !finished && examMode;
+  // Whole-paper exam duration comes from the paper's Blora time plan; custom
+  // subsets (mistakes / knowledge point / hand-picked questions) only get the
+  // per-question suggested time whose sum is the planned budget.
+  const isFullPaper = attempt.mode === "paper" && questions.length > 0 && Boolean(paper?.exam_duration_min);
+  const examDurationSec = isFullPaper ? Math.round((paper!.exam_duration_min as number) * 60) : null;
+  const sumSuggested = questions.reduce(
+    (sum, q) => sum + (typeof q.suggested_time_sec === "number" && q.suggested_time_sec > 0 ? q.suggested_time_sec : 0),
+    0,
+  );
+  const plannedBudgetSec = isFullPaper ? examDurationSec : sumSuggested > 0 ? sumSuggested : null;
   return {
     attemptId: attempt.id,
     mode: attempt.mode,
@@ -184,6 +197,10 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
     finished,
     title: attempt.title || paper?.title || "练习",
     paper: paper ? { id: paper.id, title: paper.title, subject: paper.subject, status: paper.status } : null,
+    examDurationMin: isFullPaper ? (paper!.exam_duration_min ?? null) : null,
+    examDurationSec,
+    examDurationSource: isFullPaper ? (paper!.exam_duration_source ?? null) : null,
+    plannedBudgetSec,
     startedAt: attempt.started_at,
     finishedAt: attempt.finished_at,
     lastQuestionIndex: typeof attempt.last_question_index === "number" ? attempt.last_question_index : null,
@@ -201,7 +218,7 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
     questions: questions.map((q) => {
       const full = serializeQuestionForClient(q);
       if (!hideAnswers) return full;
-      return { ...full, answer: undefined, explanation: null, answerStatus: undefined };
+      return { ...full, answer: undefined, studentAnswer: undefined, explanation: null, answerStatus: undefined };
     }),
     responses,
   };
@@ -310,7 +327,7 @@ export function buildCustomSourceQuestions(
     const stats = collectStats(db, userId);
     const weakNames = kp ? [kp] : stats.weakPoints.slice(0, 3);
     const all = db
-      .prepare("SELECT q.* FROM questions q JOIN papers p ON p.id = q.paper_id WHERE q.user_id = ? AND p.status = 'published'")
+      .prepare("SELECT q.* FROM questions q JOIN papers p ON p.id = q.paper_id WHERE q.user_id = ? AND COALESCE(p.hide_in_library, 0) = 0")
       .all(userId) as QuestionRow[];
     const pool = (all.length ? all : (db.prepare("SELECT * FROM questions WHERE user_id = ?").all(userId) as QuestionRow[])).filter(
       (q) => (weakNames.length ? weakNames.some((k) => questionHasKp(q, k)) : true),
@@ -321,15 +338,14 @@ export function buildCustomSourceQuestions(
   }
 
   if (source.kind === "random") {
-    const all = db
-      .prepare("SELECT q.* FROM questions q JOIN papers p ON p.id = q.paper_id WHERE q.user_id = ? AND p.status = 'published'")
+    const pool = db
+      .prepare("SELECT q.* FROM questions q JOIN papers p ON p.id = q.paper_id WHERE q.user_id = ? AND COALESCE(p.hide_in_library, 0) = 0")
       .all(userId) as QuestionRow[];
-    const pool = all.length ? all : (db.prepare("SELECT * FROM questions WHERE user_id = ?").all(userId) as QuestionRow[]);
     const picked = shuffle(pool).slice(0, limit);
     return { questions: picked, title: `随机抽题（${picked.length} 题）`, mode: "custom" };
   }
 
-  const conditions = ["q.user_id = ?"];
+  const conditions = ["q.user_id = ?", "COALESCE(p.hide_in_library, 0) = 0"];
   const params: unknown[] = [userId];
   if (source.subject && source.subject !== "all") {
     conditions.push("p.subject = ?");
@@ -742,6 +758,7 @@ export async function gradeQuestion(
       officialAnswer: official,
       explanation: q.explanation,
       answerStatus: q.answer_status,
+      pastStudentAnswer: q.student_answer ?? null,
       normalizedAnswer: normalized,
     },
   };
@@ -933,13 +950,14 @@ export function buildPracticeHub(db: DB, userId: string) {
   ).n;
 
   const papers = db
-    .prepare("SELECT id, title, subject, status, parse_status, updated_at FROM papers WHERE user_id = ? ORDER BY updated_at DESC")
+    .prepare("SELECT id, title, subject, status, parse_status, exam_duration_min, updated_at FROM papers WHERE user_id = ? AND COALESCE(hide_in_library, 0) = 0 ORDER BY updated_at DESC")
     .all(userId) as Array<{
     id: string;
     title: string;
     subject: string | null;
     status: string;
     parse_status: string;
+    exam_duration_min?: number | null;
     updated_at: string;
   }>;
 
@@ -971,6 +989,7 @@ export function buildPracticeHub(db: DB, userId: string) {
       subject: p.subject,
       status: p.status,
       parseStatus: p.parse_status,
+      examDurationMin: p.exam_duration_min ?? null,
       updatedAt: p.updated_at,
       questionCount,
       attemptsCount,

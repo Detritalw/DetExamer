@@ -497,6 +497,137 @@ const MIGRATIONS: { name: string; sql: string; run?: (db: DB) => void }[] = [
       if (!paperCols.has("parse_report_json")) db.exec("ALTER TABLE papers ADD COLUMN parse_report_json TEXT");
     },
   },
+  {
+    name: "0017_exam_time_plan",
+    sql: "",
+    run: (db) => {
+      const cols = (table: string) =>
+        new Set((db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name));
+      const paperCols = cols("papers");
+      if (!paperCols.has("exam_duration_min")) db.exec("ALTER TABLE papers ADD COLUMN exam_duration_min INTEGER");
+      if (!paperCols.has("exam_duration_source")) db.exec("ALTER TABLE papers ADD COLUMN exam_duration_source TEXT");
+      if (!paperCols.has("time_plan_note")) db.exec("ALTER TABLE papers ADD COLUMN time_plan_note TEXT");
+      const questionCols = cols("questions");
+      if (!questionCols.has("suggested_time_sec")) db.exec("ALTER TABLE questions ADD COLUMN suggested_time_sec INTEGER");
+      const groupCols = cols("import_groups");
+      if (!groupCols.has("exam_duration_min")) db.exec("ALTER TABLE import_groups ADD COLUMN exam_duration_min INTEGER");
+    },
+  },
+  {
+    name: "0018_paper_parse_activity",
+    sql: "",
+    run: (db) => {
+      const paperCols = new Set(
+        (db.prepare("PRAGMA table_info(papers)").all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!paperCols.has("parse_activity")) db.exec("ALTER TABLE papers ADD COLUMN parse_activity TEXT");
+    },
+  },
+  {
+    name: "0019_photo_capture",
+    sql: "",
+    run: (db) => {
+      const paperCols = new Set(
+        (db.prepare("PRAGMA table_info(papers)").all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!paperCols.has("origin")) db.exec("ALTER TABLE papers ADD COLUMN origin TEXT NOT NULL DEFAULT 'import'");
+      if (!paperCols.has("hide_in_library")) db.exec("ALTER TABLE papers ADD COLUMN hide_in_library INTEGER NOT NULL DEFAULT 0");
+      const qCols = new Set(
+        (db.prepare("PRAGMA table_info(questions)").all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!qCols.has("student_answer")) db.exec("ALTER TABLE questions ADD COLUMN student_answer TEXT");
+      if (!qCols.has("capture_meta_json")) db.exec("ALTER TABLE questions ADD COLUMN capture_meta_json TEXT NOT NULL DEFAULT '{}'");
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS photo_captures (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          mode TEXT NOT NULL DEFAULT 'mistake',
+          status TEXT NOT NULL DEFAULT 'queued',
+          activity TEXT,
+          title TEXT,
+          subject TEXT,
+          files_json TEXT NOT NULL DEFAULT '[]',
+          result_json TEXT NOT NULL DEFAULT '{}',
+          paper_id TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_photo_captures_user ON photo_captures(user_id, updated_at DESC);
+      `);
+    },
+  },
+  {
+    name: "0020_essay_review",
+    sql: `
+      CREATE TABLE IF NOT EXISTS essay_sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        subject TEXT,
+        essay_kind TEXT NOT NULL,
+        max_score REAL NOT NULL DEFAULT 60,
+        rubric_text TEXT NOT NULL,
+        custom_target_word_count INTEGER,
+        prompt_material TEXT,
+        prompt_requirements TEXT,
+        question_id TEXT REFERENCES questions(id) ON DELETE SET NULL,
+        paper_id TEXT REFERENCES papers(id) ON DELETE SET NULL,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_essay_sessions_user ON essay_sessions(user_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS essay_reviews (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES essay_sessions(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        version_no INTEGER NOT NULL,
+        parent_review_id TEXT,
+        essay_text TEXT NOT NULL DEFAULT '',
+        source_type TEXT NOT NULL DEFAULT 'text',
+        source_meta_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'draft',
+        activity TEXT,
+        word_count INTEGER NOT NULL DEFAULT 0,
+        total_score REAL,
+        max_score REAL,
+        band TEXT,
+        dimensions_json TEXT NOT NULL DEFAULT '[]',
+        deductions_json TEXT NOT NULL DEFAULT '[]',
+        theme_analysis_json TEXT NOT NULL DEFAULT '{}',
+        summary TEXT,
+        top_suggestions_json TEXT NOT NULL DEFAULT '[]',
+        annotations_json TEXT NOT NULL DEFAULT '[]',
+        polish_examples_json TEXT NOT NULL DEFAULT '[]',
+        english_checks_json TEXT NOT NULL DEFAULT '{}',
+        comparison_json TEXT,
+        error TEXT,
+        in_mistakes INTEGER NOT NULL DEFAULT 0,
+        model TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(session_id, version_no)
+      );
+      CREATE INDEX IF NOT EXISTS idx_essay_reviews_session ON essay_reviews(session_id, version_no DESC);
+    `,
+  },
+  {
+    name: "0021_ready_papers_practiceable",
+    sql: "",
+    run: (db) => {
+      // Remove the draft/publish gate: parsed papers with questions are immediately practiceable,
+      // and normalize legacy rows that stored 'ready' in the status column.
+      db.exec(`
+        UPDATE papers SET status = 'published'
+        WHERE status <> 'published' AND (
+          status = 'ready'
+          OR (parse_status = 'ready' AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id = papers.id))
+        );
+      `);
+    },
+  },
 ];
 
 /**

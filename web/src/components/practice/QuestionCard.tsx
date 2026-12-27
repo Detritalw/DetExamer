@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { flushSync } from "react-dom";
 import { api } from "../../api";
-import { IconCheck, IconNote, IconPen, IconUndo , IconEraser } from "../../icons";
+import { IconCheck, IconEssay, IconNote, IconPen, IconUndo , IconEraser } from "../../icons";
 import { BloraAvatar } from "../BloraAvatar";
 import { Markdown } from "../Markdown";
 import { QuestionMaterial } from "../QuestionMaterial";
+import { QuestionFigures } from "../CroppedFigure";
 import { TYPE_LABEL, type Question } from "./types";
 import { highlightTextNodes, type HighlightSpec } from "./highlights";
-import { computeInkAnchors, remapInkPath, isCharAnchors, type InkAnchors } from "./ink-anchor";
+import { computeInkAnchors, remapAnchoredInksBatch, isCharAnchors, type InkAnchors } from "./ink-anchor";
 import { computeInkExcerptFromPath, type InkRegion } from "./ink-excerpt";
 import { HandwritingPad } from "./HandwritingPad";
 type AnswerState = unknown;
@@ -16,7 +18,7 @@ interface AnnotationItem {
   id: string;
   localKey?: string;
   kind: string;
-  data: { text?: string; quote?: string; excerpt?: string; target?: string; x?: number; y?: number; path?: string; color?: string; author?: string; source?: string; anchors?: InkAnchors };
+  data: { text?: string; quote?: string; excerpt?: string; target?: string; x?: number; y?: number; path?: string; color?: string; author?: string; source?: string; anchors?: InkAnchors; fromMaterial?: boolean };
 }
 
 export interface LiveAnnotationEvent {
@@ -56,6 +58,9 @@ export function QuestionCard({
   const lastLiveSeqRef = useRef(0);
   const enrichedInkRef = useRef<Set<string>>(new Set());
   const [drawingActive, setDrawingActive] = useState(false);
+  const [drawingFromMaterial, setDrawingFromMaterial] = useState(false);
+  const [materialClip, setMaterialClip] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const materialClipId = `mclip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const currentPathElRef = useRef<SVGPathElement | null>(null);
   const drawDRef = useRef("");
   const drawRafRef = useRef<number | null>(null);
@@ -94,6 +99,8 @@ export function QuestionCard({
     pointerType: string;
     fromButton: boolean;
     materialPan?: boolean;
+    fromMaterial?: boolean;
+    materialEl?: HTMLElement | null;
     lastClientY: number;
   } | null>(null);
 
@@ -104,6 +111,7 @@ export function QuestionCard({
     }
     drawDRef.current = "";
     setDrawingActive(false);
+    setDrawingFromMaterial(false);
   }
 
   function scheduleLiveStrokeFrame() {
@@ -128,17 +136,40 @@ export function QuestionCard({
     });
   }
 
+  function computeMaterialClip(): { x: number; y: number; w: number; h: number } | null {
+    const area = areaRef.current?.getBoundingClientRect();
+    const mEl = areaRef.current?.querySelector<HTMLElement>(".q-material-body");
+    if (!area || !area.width || !area.height || !mEl) return null;
+    const mr = mEl.getBoundingClientRect();
+    if (!mr.width || !mr.height) return null;
+    return {
+      x: Number((((mr.left - area.left) / area.width) * 1000).toFixed(1)),
+      y: Number((((mr.top - area.top) / area.height) * 600).toFixed(1)),
+      w: Number(((mr.width / area.width) * 1000).toFixed(1)),
+      h: Number(((mr.height / area.height) * 600).toFixed(1)),
+    };
+  }
+
   function remapAllInksNow(prevSize?: { w: number; h: number } | null, nextSize?: { w: number; h: number }) {
     if (!areaRef.current) return;
     const sx = prevSize && nextSize && nextSize.w ? prevSize.w / nextSize.w : 1;
     const sy = prevSize && nextSize && nextSize.h ? prevSize.h / nextSize.h : 1;
+    const nextClip = computeMaterialClip();
+    setMaterialClip((prev) =>
+      (prev === null && nextClip === null) ||
+      (prev && nextClip && prev.x === nextClip.x && prev.y === nextClip.y && prev.w === nextClip.w && prev.h === nextClip.h)
+        ? prev
+        : nextClip,
+    );
     setInks((prev) => {
       let changed = false;
-      const next = prev.map((a) => {
+      const batchPaths = remapAnchoredInksBatch(
+        areaRef.current,
+        prev.map((a) => ({ path: a.data.path || "", anchors: a.data.anchors })),
+      );
+      const next = prev.map((a, idx) => {
         if (!a.data.path) return a;
-        const anchored = a.data.anchors
-          ? remapInkPath(areaRef.current, a.data.path, a.data.anchors)
-          : a.data.path;
+        const anchored = a.data.anchors ? batchPaths[idx] : a.data.path;
         // Strokes without a live character anchor (or off-text strokes) are kept at their
         // exact pixel offset from the card top-left when the card height grows (e.g. 加高).
         const finalPath = anchored === a.data.path && (sx !== 1 || sy !== 1)
@@ -201,6 +232,23 @@ export function QuestionCard({
         remapScheduledRef.current = null;
       }
     };
+  }, [q.id]);
+
+  // Material inner scrolling (.q-material-body is its own overflow container) does not
+  // resize the card, so listen for scroll events in capture phase to move anchored strokes
+  // and the material clip window along with the passage text.
+  useEffect(() => {
+    const host = areaRef.current;
+    if (!host) return;
+    const onScroll = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (t && t !== host && typeof t.classList !== "undefined" && t.classList.contains("q-material-body")) {
+        scheduleRemapAllInks();
+      }
+    };
+    host.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    scheduleRemapAllInks();
+    return () => host.removeEventListener("scroll", onScroll, true);
   }, [q.id]);
 
   useEffect(() => {
@@ -556,6 +604,8 @@ export function QuestionCard({
       pointerType: e.pointerType,
       fromButton: Boolean((e.target as HTMLElement | null)?.closest?.(".option")),
       materialPan: materialTouchPan,
+      fromMaterial: Boolean(materialEl),
+      materialEl,
     };
     suppressClick.current = false;
   }
@@ -586,11 +636,13 @@ export function QuestionCard({
     const st = drawState.current;
     if (!st || st.pointerId !== e.pointerId) return;
     if (st.materialPan) {
-      const mEl = (e.target as HTMLElement | null)?.closest?.(".q-material-body") as HTMLElement | null
-        || areaRef.current?.querySelector<HTMLElement>(".q-material-body");
+      const mEl = st.materialEl || areaRef.current?.querySelector<HTMLElement>(".q-material-body");
       const dy = st.lastClientY - e.clientY;
       st.lastClientY = e.clientY;
-      if (mEl && Math.abs(dy) > 0) mEl.scrollTop += dy;
+      if (mEl && Math.abs(dy) > 0) {
+        mEl.scrollTop += dy;
+        scheduleRemapAllInks();
+      }
       return;
     }
     let justStarted = false;
@@ -611,7 +663,10 @@ export function QuestionCard({
     const seg = `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
     st.points.push(seg);
     drawDRef.current = justStarted ? st.points.join(" ") : `${drawDRef.current} ${seg}`;
-    if (justStarted) setDrawingActive(true);
+    if (justStarted) {
+      setDrawingActive(true);
+      setDrawingFromMaterial(Boolean(st.fromMaterial));
+    }
     scheduleLiveStrokeFrame();
   }
 
@@ -653,6 +708,7 @@ export function QuestionCard({
       stopLiveStroke();
       const { excerpt, regions } = computeInkExcerptFromPath(areaRef.current, path);
       const payload: Record<string, unknown> = { path };
+      if (st.fromMaterial) payload.fromMaterial = true;
       if (excerpt) {
         payload.excerpt = excerpt;
         payload.regions = regions as InkRegion[];
@@ -745,6 +801,7 @@ export function QuestionCard({
   const isBloraAnnotation = (a: AnnotationItem) => a.data.author === "blora" || a.data.source === "blora";
   const userInks = inks.filter((a) => !isBloraAnnotation(a));
   const bloraInks = inks.filter(isBloraAnnotation);
+  const isMaterialInkItem = (a: AnnotationItem) => a.data.fromMaterial === true || a.data.anchors?.ch?.[0] === 999;
   const bloraNotes = notes.filter(isBloraAnnotation);
   const humanNotes = notes.filter((n) => !isBloraAnnotation(n));
   const anchoredNotes = humanNotes.filter((n) => typeof n.data.x === "number" && typeof n.data.y === "number");
@@ -842,10 +899,20 @@ export function QuestionCard({
             >
               <IconUndo width={14} height={14} /><span>撤销</span>
             </button>
+            {q.type === "essay" && (
+              <Link
+                to={`/essays/new?questionId=${q.id}`}
+                className="btn ghost annot-quick-btn"
+                title="按高考评分细则给分档、圈画批注并对比复评（独立建档不影响本题正确率）"
+              >
+                <IconEssay width={14} height={14} /><span>作文精批</span>
+              </Link>
+            )}
           </div>
         </div>
 
         <QuestionMaterial material={q.material} groupLabel={materialGroupLabel} highlights={highlights} />
+        <QuestionFigures figures={q.figures} />
 
         <div className="q-stem">{stemNodes}</div>
 
@@ -907,26 +974,55 @@ export function QuestionCard({
 
         {/* Direct annotation layer: drag to draw, click to add a note */}
         <svg className="ink-layer annot-layer" viewBox="0 0 1000 600" preserveAspectRatio="none">
-          {userInks.map((a) => (
-            <path key={a.localKey ?? a.id} d={a.data.path} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          ))}
-          {drawingActive && (
-            <path ref={currentPathElRef} d={drawDRef.current} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          )}
-          {bloraInks.map((a) => (
-            <path
-              key={a.id}
-              className="blora-ink-path"
-              d={a.data.path}
-              fill="none"
-              stroke={a.data.color || "#e85d3f"}
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-              pathLength={1000}
-            />
-          ))}
+          <defs>
+            <clipPath id={materialClipId}>
+              <rect x={materialClip?.x ?? 0} y={materialClip?.y ?? 0} width={materialClip?.w ?? 0} height={materialClip?.h ?? 0} />
+            </clipPath>
+          </defs>
+          <g>
+            {userInks.filter((a) => !isMaterialInkItem(a)).map((a) => (
+              <path key={a.localKey ?? a.id} d={a.data.path} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            ))}
+            {drawingActive && !drawingFromMaterial && (
+              <path ref={currentPathElRef} d={drawDRef.current} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            )}
+            {bloraInks.filter((a) => !isMaterialInkItem(a)).map((a) => (
+              <path
+                key={a.id}
+                className="blora-ink-path"
+                d={a.data.path}
+                fill="none"
+                stroke={a.data.color || "#e85d3f"}
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+                pathLength={1000}
+              />
+            ))}
+          </g>
+          <g clipPath={`url(#${materialClipId})`}>
+            {userInks.filter(isMaterialInkItem).map((a) => (
+              <path key={a.localKey ?? a.id} d={a.data.path} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            ))}
+            {drawingActive && drawingFromMaterial && (
+              <path ref={currentPathElRef} d={drawDRef.current} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            )}
+            {bloraInks.filter(isMaterialInkItem).map((a) => (
+              <path
+                key={a.id}
+                className="blora-ink-path"
+                d={a.data.path}
+                fill="none"
+                stroke={a.data.color || "#e85d3f"}
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+                pathLength={1000}
+              />
+            ))}
+          </g>
         </svg>
 
         {pins.map((p) => (

@@ -7,6 +7,7 @@ import type { AgentManager } from "./agent.js";
 import { dueCount, collectStats, scheduleReview } from "./review.js";
 import {
   createPaperFromUpload,
+  replanPaperTimes,
   runPaperParse,
   safeParse,
   serializeQuestionForClient,
@@ -34,7 +35,17 @@ import {
   type PlanGroupInput,
 } from "./import-batches.js";
 import { listNotifications, markRead, unreadCount } from "./notifications.js";
+import { MAX_ZIP_UPLOAD_BYTES, expandZipToImportInputs, isZipFilename } from "./zip-import.js";
 import { summarizeAnswerForTool } from "./ink-answer.js";
+import {
+  getReviewRow,
+  getSessionRow,
+  listSessionReviews,
+  runEssayGrading,
+  type EssayReviewRow,
+  type EssaySessionRow,
+} from "./essay-review.js";
+import { countEssayLength, resolveRubricById } from "./essay-rubric.js";
 
 export interface ToolContext {
   db: DB;
@@ -137,6 +148,10 @@ function serializePaper(p: PaperRow, questionCount: number) {
     pageCount: p.page_count,
     parseStatus: p.parse_status,
     parseError: p.parse_error,
+    parseActivity: p.parse_activity ?? null,
+    examDurationMin: p.exam_duration_min ?? null,
+    examDurationSource: p.exam_duration_source ?? null,
+    timePlanNote: p.time_plan_note ?? null,
     questionCount,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
@@ -206,6 +221,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
         groupId: g.id,
         title: g.title,
         subject: g.subject,
+        examDurationMin: g.examDurationMin ?? null,
         confidence: g.confidence,
         warnings: g.warnings,
         files: (g.files as Array<any>).map((f) => ({ fileId: f.id, name: f.name, relPath: f.relPath, role: f.role })),
@@ -349,7 +365,8 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
     },
     {
       name: "update_paper",
-      description: "Update a paper's title, subject or status (draft/published). Publishing requires at least one question.",
+      description:
+        "Update a paper's title, subject, status (draft/published) or examDurationMin (whole-paper exam duration in minutes; passing examDurationMin re-plans per-question suggested times so they sum strictly to the exam duration). Publishing requires at least one question.",
       parameters: {
         type: "object",
         properties: {
@@ -357,12 +374,13 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           title: { type: "string" },
           subject: { type: ["string", "null"] },
           status: { type: "string", enum: ["draft", "published"] },
+          examDurationMin: { type: ["integer", "null"], minimum: 10, maximum: 600 },
         },
         required: ["paperId"],
         additionalProperties: false,
       },
       readOnly: false,
-      handler: (args) => {
+      handler: async (args) => {
         const paperId = str(args.paperId);
         const paper = ownedPaper(ctx, paperId);
         if (!paper) return err("试卷不存在");
@@ -374,14 +392,87 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           const count = (db.prepare("SELECT COUNT(*) AS n FROM questions WHERE paper_id = ?").get(paperId) as { n: number }).n;
           if (count === 0) return err("试卷还没有题目，无法发布");
         }
-        db.prepare("UPDATE papers SET title = ?, subject = ?, status = ?, updated_at = ? WHERE id = ?").run(
+        const now = new Date().toISOString();
+        let examDurationMin = paper.exam_duration_min ?? null;
+        let examDurationSource = paper.exam_duration_source ?? null;
+        if ("examDurationMin" in args) {
+          if (args.examDurationMin == null) {
+            examDurationMin = null;
+            examDurationSource = null;
+          } else {
+            const v = num(args.examDurationMin);
+            if (!v || v < 10 || v > 600) return err("考试时长需在 10–600 分钟之间");
+            examDurationMin = Math.round(v);
+            examDurationSource = "user";
+          }
+        }
+        db.prepare("UPDATE papers SET title = ?, subject = ?, status = ?, exam_duration_min = ?, exam_duration_source = ?, updated_at = ? WHERE id = ?").run(
           title,
           subject,
           status,
-          new Date().toISOString(),
+          examDurationMin,
+          examDurationSource,
+          now,
           paperId,
         );
+        if ("examDurationMin" in args) {
+          if (!agents) return err("Agent 服务不可用，暂时无法重新规划做题时间");
+          try {
+            await replanPaperTimes(db, config, (uid, prompt, options) => agents.run(uid, prompt, options), paperId, {
+              examDurationMin,
+            });
+          } catch (e) {
+            return err(e instanceof Error ? e.message : "时间规划失败");
+          }
+        }
         return { ok: true, paper: serializePaper(ownedPaper(ctx, paperId)!, (db.prepare("SELECT COUNT(*) AS n FROM questions WHERE paper_id = ?").get(paperId) as { n: number }).n) };
+      },
+    },
+    {
+      name: "plan_paper_time",
+      description:
+        "Run Blora's time planner to set/adjust examDurationMin and allocate per-question suggestedTimeSec (seconds). Strictly guarantees the sum of every question's suggestedTimeSec equals examDurationMin×60. Use after importing or editing questions, or when the user specifies exam duration (e.g. Gaokao: 语文150, 数学120, 英语120, 物理/历史/化学/生物/政治/地理75 分钟).",
+      parameters: {
+        type: "object",
+        properties: {
+          paperId: { type: "string" },
+          examDurationMin: { type: ["integer", "null"], minimum: 10, maximum: 600 },
+        },
+        required: ["paperId"],
+        additionalProperties: false,
+      },
+      readOnly: false,
+      handler: async (args) => {
+        const paperId = str(args.paperId);
+        if (!ownedPaper(ctx, paperId)) return err("试卷不存在");
+        if (!agents) return err("Agent 服务不可用，无法执行时间规划");
+        const options: { examDurationMin?: number | null } = {};
+        if ("examDurationMin" in args) {
+          if (args.examDurationMin == null) options.examDurationMin = null;
+          else {
+            const v = num(args.examDurationMin);
+            if (!v || v < 10 || v > 600) return err("考试时长需在 10–600 分钟之间");
+            options.examDurationMin = Math.round(v);
+          }
+        }
+        try {
+          const plan = await replanPaperTimes(db, config, (uid, prompt, o) => agents.run(uid, prompt, o), paperId, options);
+          const questions = db
+            .prepare("SELECT * FROM questions WHERE paper_id = ? ORDER BY sort_order")
+            .all(paperId) as QuestionRow[];
+          const sumSec = questions.reduce((s, q) => s + (q.suggested_time_sec ?? 0), 0);
+          return {
+            ok: true,
+            examDurationMin: plan.examDurationMin,
+            examDurationSource: plan.source,
+            sumSuggestedSec: sumSec,
+            timePlanNote: plan.note,
+            paper: serializePaper(ownedPaper(ctx, paperId)!, questions.length),
+            questions: questions.map(serializeQuestionForClient),
+          };
+        } catch (e) {
+          return err(e instanceof Error ? e.message : "时间规划失败");
+        }
       },
     },
     {
@@ -465,7 +556,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           .prepare("SELECT COUNT(*) AS n FROM files WHERE paper_id = ? AND kind LIKE 'source:%'")
           .get(paperId) as { n: number };
         if (files.n === 0) return err("这份试卷没有上传源文件，无法重新解析");
-        db.prepare("UPDATE papers SET parse_status = 'uploaded', parse_error = NULL, updated_at = ? WHERE id = ?").run(
+        db.prepare("UPDATE papers SET parse_status = 'uploaded', parse_error = NULL, parse_activity = '排队等待 Blora 解析…', updated_at = ? WHERE id = ?").run(
           new Date().toISOString(),
           paperId,
         );
@@ -476,22 +567,32 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
     {
       name: "import_paper",
       description:
-        "Import one or more local files (PDF/DOCX/Markdown/TXT/image) as a new paper and start parsing. Paths are resolved relative to the DetExam data directory and must stay inside it.",
+        "Import one or more local files (ZIP/PDF/DOCX/Markdown/TXT/image) as a new paper and start parsing. A .zip path is unpacked automatically (paths & directory structure flattened into that one paper's source files; OS junk skipped). Parsing plans per-question suggestedTimeSec strictly within the exam duration (printed duration > explicit examDurationMin > Gaokao standard by subject > AI estimate). Paths are resolved relative to the DetExam data directory and must stay inside it.",
       parameters: {
         type: "object",
         properties: {
           paths: { type: "array", items: { type: "string" }, minItems: 1 },
           title: { type: "string" },
           subject: { type: "string" },
+          examDurationMin: {
+            type: ["integer", "null"],
+            minimum: 10,
+            maximum: 600,
+            description: "Optional explicit whole-paper exam duration in minutes (e.g. Gaokao: 语文150, 数学120, 英语120, 物理/历史/化学/生物/政治/地理75). Omit to let paper text / Gaokao standard decide.",
+          },
         },
         required: ["paths"],
         additionalProperties: false,
       },
       readOnly: false,
-      handler: (args) => {
+      handler: async (args) => {
         const paths = Array.isArray(args.paths) ? args.paths.map((p) => String(p)) : [];
         if (paths.length === 0) return err("请提供至少一个文件路径");
+        if (args.examDurationMin != null && (!num(args.examDurationMin) || num(args.examDurationMin)! < 10 || num(args.examDurationMin)! > 600)) {
+          return err("考试时长需在 10–600 分钟之间");
+        }
         const inputs: Array<{ name: string; mime: string; buffer: Buffer }> = [];
+        const zipSkipped: string[] = [];
         for (const raw of paths) {
           const resolved = insideDataDir(ctx, raw);
           if (!resolved) return err(`路径必须位于 DetExam 数据目录内：${raw}`);
@@ -502,10 +603,27 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
             return err(`文件不存在：${raw}`);
           }
           if (!stat.isFile()) return err(`不是文件：${raw}`);
-          if (stat.size > 20 * 1024 * 1024) return err(`文件超过 20MB 限制：${raw}`);
           const name = path.basename(resolved);
+          if (isZipFilename(name)) {
+            if (stat.size > MAX_ZIP_UPLOAD_BYTES) return err(`ZIP 文件超过 ${Math.round(MAX_ZIP_UPLOAD_BYTES / 1024 / 1024)}MB 限制：${raw}`);
+            try {
+              const { inputs: inner, skipped } = await expandZipToImportInputs(
+                fs.readFileSync(resolved),
+                name,
+                50,
+              );
+              inputs.push(...inner);
+              zipSkipped.push(...skipped.map((s) => `${name} · ${s}`));
+            } catch (e) {
+              return err(e instanceof Error ? e.message : String(e));
+            }
+            continue;
+          }
+          if (stat.size > 20 * 1024 * 1024) return err(`文件超过 20MB 限制：${raw}`);
           inputs.push({ name, mime: detectMime(name), buffer: fs.readFileSync(resolved) });
         }
+        if (inputs.length === 0) return err(zipSkipped[0] || "没有可导入的文件");
+        if (inputs.length > 50) return err("ZIP 内文件过多（单卷最多合并 50 个文件），请分批或拆分导入");
         const paper = createPaperFromUpload(db, config, userId, inputs);
         if (str(args.title)) {
           db.prepare("UPDATE papers SET title = ?, updated_at = ? WHERE id = ?").run(
@@ -517,9 +635,15 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
         if (str(args.subject)) {
           db.prepare("UPDATE papers SET subject = ? WHERE id = ?").run(str(args.subject), paper.id);
         }
+        if (args.examDurationMin != null) {
+          db.prepare("UPDATE papers SET exam_duration_min = ?, exam_duration_source = 'user' WHERE id = ?").run(
+            Math.round(num(args.examDurationMin)!),
+            paper.id,
+          );
+        }
         parseLater(paper.id);
         const refreshed = ownedPaper(ctx, paper.id)!;
-        return { paper: serializePaper(refreshed, 0) };
+        return { paper: serializePaper(refreshed, 0), ...(zipSkipped.length ? { zipSkippedFiles: zipSkipped.slice(0, 20) } : {}) };
       },
     },
     {
@@ -574,7 +698,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
     },
     {
       name: "update_import_plan",
-      description: "Adjust pending (not yet imported) groups in an upload batch: move files between groups, merge/split groups, change titles or roles. Groups omitted from `groups` release their files back to unassigned. Committed groups are untouched.",
+      description: "Adjust pending (not yet imported) groups in an upload batch: move files between groups, merge/split groups, change titles, examDurationMin (minutes) or roles. Groups omitted from `groups` release their files back to unassigned. Committed groups are untouched.",
       parameters: {
         type: "object",
         properties: {
@@ -587,6 +711,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
                 id: { type: "string" },
                 title: { type: "string" },
                 subject: { type: ["string", "null"] },
+                examDurationMin: { type: ["integer", "null"], minimum: 10, maximum: 600, description: "Optional exam duration (minutes) for this paper group; overrides Gaokao standard / paper text during parsing." },
                 files: {
                   type: "array",
                   items: {
@@ -743,7 +868,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
     {
       name: "add_question",
       description:
-        "Add a question to a paper. Types: single, multiple, judge, fill, essay. Options are [{key, text}]; answer depends on type (single: key, multiple: [keys], judge: boolean, fill/essay: text).",
+        "Add a question to a paper. Types: single, multiple, judge, fill, essay. Options are [{key, text}]; answer depends on type (single: key, multiple: [keys], judge: boolean, fill/essay: text). Pass suggestedTimeSec (seconds) to set suggested solving time; keep sum equal to examDurationMin.",
       parameters: {
         type: "object",
         properties: {
@@ -759,6 +884,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           knowledgePoints: { type: "array", items: { type: "string" } },
           difficulty: { type: "number" },
           score: { type: "number" },
+          suggestedTimeSec: { type: ["integer", "null"], minimum: 1, description: "Suggested solving time in seconds for this question." },
           answerStatus: { type: "string", enum: ["confirmed", "ai-derived", "uncertain"] },
         },
         required: ["paperId", "type", "stem"],
@@ -777,8 +903,8 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
         const qid = crypto.randomUUID();
         const now = new Date().toISOString();
         db.prepare(
-          `INSERT INTO questions (id, paper_id, user_id, sort_order, number, type, stem, material, material_group, options_json, answer_json, explanation, knowledge_points_json, difficulty, score, confidence, answer_status, anchors_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '[]', ?, ?)`,
+          `INSERT INTO questions (id, paper_id, user_id, sort_order, number, type, stem, material, material_group, options_json, answer_json, explanation, knowledge_points_json, difficulty, score, suggested_time_sec, confidence, answer_status, anchors_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '[]', ?, ?)`,
         ).run(
           qid,
           paperId,
@@ -795,6 +921,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           JSON.stringify(args.knowledgePoints ?? []),
           num(args.difficulty) ?? null,
           num(args.score) ?? null,
+          args.suggestedTimeSec != null && num(args.suggestedTimeSec)! > 0 ? Math.round(num(args.suggestedTimeSec)!) : null,
           ["confirmed", "ai-derived", "uncertain"].includes(str(args.answerStatus)) ? str(args.answerStatus) : "uncertain",
           now,
           now,
@@ -806,7 +933,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
     },
     {
       name: "update_question",
-      description: "Update fields of an existing question (number, type, stem, material, materialGroup, options, answer, explanation, knowledgePoints, difficulty, score, answerStatus). When materialGroup is set, updating material applies to all questions in the group.",
+      description: "Update fields of an existing question (number, type, stem, material, materialGroup, options, answer, explanation, knowledgePoints, difficulty, score, suggestedTimeSec (seconds), answerStatus). When materialGroup is set, updating material applies to all questions in the group. When changing per-question time budgets, consider calling plan_paper_time afterwards to keep sum(suggestedTimeSec) equal to examDurationMin.",
       parameters: {
         type: "object",
         properties: {
@@ -822,6 +949,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           knowledgePoints: { type: "array", items: { type: "string" } },
           difficulty: { type: ["number", "null"] },
           score: { type: ["number", "null"] },
+          suggestedTimeSec: { type: ["integer", "null"], minimum: 1, description: "Suggested solving time in seconds." },
           answerStatus: { type: "string", enum: ["confirmed", "ai-derived", "uncertain"] },
         },
         additionalProperties: false,
@@ -847,11 +975,14 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           knowledge_points_json: pick("knowledgePoints", q.knowledge_points_json, (v) => JSON.stringify(v ?? [])),
           difficulty: pick("difficulty", q.difficulty, (v) => (typeof v === "number" ? v : num(v) ?? null)),
           score: pick("score", q.score, (v) => (typeof v === "number" ? v : num(v) ?? null)),
+          suggested_time_sec: pick("suggestedTimeSec", q.suggested_time_sec ?? null, (v) =>
+            v == null ? null : num(v) != null && num(v)! > 0 ? Math.round(num(v)!) : null,
+          ),
           answer_status: pick("answerStatus", q.answer_status, (v) => (typeof v === "string" ? v : q.answer_status)),
         };
         const now = new Date().toISOString();
         db.prepare(
-          `UPDATE questions SET number = ?, type = ?, stem = ?, material = ?, material_group = ?, options_json = ?, answer_json = ?, explanation = ?, knowledge_points_json = ?, difficulty = ?, score = ?, answer_status = ?, updated_at = ? WHERE id = ?`,
+          `UPDATE questions SET number = ?, type = ?, stem = ?, material = ?, material_group = ?, options_json = ?, answer_json = ?, explanation = ?, knowledge_points_json = ?, difficulty = ?, score = ?, suggested_time_sec = ?, answer_status = ?, updated_at = ? WHERE id = ?`,
         ).run(
           next.number,
           next.type,
@@ -864,6 +995,7 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           next.knowledge_points_json,
           next.difficulty,
           next.score,
+          next.suggested_time_sec,
           next.answer_status,
           now,
           qid,
@@ -927,12 +1059,18 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
           attemptId: string;
           examMode: boolean;
           title: string;
+          examDurationMin?: number | null;
+          examDurationSec?: number | null;
+          plannedBudgetSec?: number | null;
           questions: Array<Record<string, unknown>>;
         };
         return {
           attemptId: session.attemptId,
           examMode: session.examMode,
           title: session.title,
+          examDurationMin: session.examDurationMin ?? null,
+          examDurationSec: session.examDurationSec ?? null,
+          plannedBudgetSec: session.plannedBudgetSec ?? null,
           link: `/practice?attempt=${session.attemptId}`,
           questions: bool(args.includeAnswers)
             ? session.questions
@@ -1593,7 +1731,149 @@ export function buildDetExamTools(ctx: ToolContext): DetExamTool[] {
         return { ok: true, changed };
       },
     },
+
+    // ---------- essay review ----------
+    {
+      name: "review_essay",
+      description: "Grade a student's essay finely against Gaokao rubrics (Chinese 60, English practical writing 15, English continuation writing 25) or a custom rubric. Returns band, dimension scores, deductions, span annotations anchored to exact quotes, and 5-8 polish comparisons (never a full ghostwritten essay). Also stores the review so the user can view inline highlights and revision comparisons in /essays.",
+      parameters: {
+        type: "object",
+        properties: {
+          essayText: { type: "string", description: "学生定稿作文正文（必填）" },
+          sessionId: { type: "string", description: "若要对已有作文档案提交新版复评，传档案 ID" },
+          essayKind: { type: "string", enum: ["chinese_gaokao", "english_practical", "english_continuation", "custom"] },
+          rubricId: { type: "string", description: "内置细则 id 或自定义细则 id，优先于 essayKind" },
+          title: { type: "string" },
+          subject: { type: "string", description: "语文 / 英语 等" },
+          promptMaterial: { type: "string", description: "作文题目材料或导语" },
+          promptRequirements: { type: "string", description: "写作要求（文体、字数、标题等）" },
+          maxScore: { type: "number", description: "自定义满分（默认按模板）" },
+          targetWordCount: { type: "number", description: "要求字数/词数（默认按模板）" },
+          rubricText: { type: "string", description: "自定义评分细则文本（学校评分标准全文）" },
+          questionId: { type: "string", description: "关联题库作文题 ID（可选）" },
+        },
+        additionalProperties: false,
+      },
+      readOnly: false,
+      handler: async (args) => {
+        const text = str(args.essayText);
+        if (!text) return err("请提供作文正文 essayText");
+        const now = new Date().toISOString();
+        let session: EssaySessionRow | undefined;
+        if (str(args.sessionId)) {
+          session = getSessionRow(db, str(args.sessionId), userId);
+          if (!session) return err("指定的作文档案不存在");
+        }
+        const rubric = resolveRubricById(db, str(args.rubricId) || str(args.essayKind) || (session ? session.essay_kind : ""));
+        const maxScore = num(args.maxScore) && Number(args.maxScore) > 0 ? Math.min(200, Number(args.maxScore)) : (session ? session.max_score : rubric.defaultMaxScore);
+        const targetWordCount = args.targetWordCount !== undefined && Number(args.targetWordCount) >= 0
+          ? Number(args.targetWordCount)
+          : (session && session.custom_target_word_count ? session.custom_target_word_count : rubric.defaultTargetWordCount);
+        const rubricText = str(args.rubricText) || (session ? session.rubric_text : rubric.promptText);
+        const promptMaterial = str(args.promptMaterial) || (session?.prompt_material ?? "") || null;
+        const promptRequirements = str(args.promptRequirements) || (session?.prompt_requirements ?? "") || null;
+
+        if (!session) {
+          const sid = crypto.randomUUID();
+          db.prepare(
+            `INSERT INTO essay_sessions (id, user_id, title, subject, essay_kind, max_score, rubric_text, custom_target_word_count, prompt_material, prompt_requirements, question_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            sid, userId, str(args.title) || "未命名作文", str(args.subject) || rubric.subject, rubric.kind, maxScore,
+            rubricText, targetWordCount > 0 ? targetWordCount : null, promptMaterial, promptRequirements,
+            str(args.questionId) || null, now, now,
+          );
+          session = getSessionRow(db, sid)!;
+        } else {
+          db.prepare("UPDATE essay_sessions SET rubric_text = ?, prompt_material = ?, prompt_requirements = ?, updated_at = ? WHERE id = ?")
+            .run(rubricText, promptMaterial, promptRequirements, now, session.id);
+        }
+
+        const versions = listSessionReviews(db, session.id);
+        const last = versions[versions.length - 1];
+        const rid = crypto.randomUUID();
+        const wc = countEssayLength(text, session.essay_kind, rubric.wordUnit).count;
+        const meta = {
+          viaAgentTool: true,
+          rubricSnapshot: { dimensions: rubric.dimensions, bands: rubric.bands, targetWordCount, wordUnit: rubric.wordUnit, maxScore },
+        };
+        db.prepare(
+          `INSERT INTO essay_reviews (id, session_id, user_id, version_no, parent_review_id, essay_text, source_type, source_meta_json, status, word_count, max_score, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'reviewing', ?, ?, ?, ?)`,
+        ).run(
+          rid, session.id, userId, last ? last.version_no + 1 : 1, last?.id ?? null, text,
+          last ? "revision" : "text", JSON.stringify(meta), wc, session.max_score, now, now,
+        );
+        const done = await runEssayGrading(db, config, rid);
+        if (!done || done.status !== "ready") return err(done?.error || "作文批改失败");
+        const s = serializeToolReview(db, session.id, done);
+        return { ...s, link: `/essays/${session.id}?review=${done.id}` };
+      },
+    },
+    {
+      name: "get_essay_review",
+      description: "Read an essay review report (scores, band, annotations, polish comparisons, revision comparison with previous version) and version history from the essay archive.",
+      parameters: {
+        type: "object",
+        properties: {
+          sessionId: { type: "string" },
+          reviewId: { type: "string" },
+        },
+        additionalProperties: false,
+      },
+      readOnly: true,
+      handler: (args) => {
+        const rid = str(args.reviewId);
+        if (rid) {
+          const r = getReviewRow(db, rid, userId);
+          if (!r) return err("批改记录不存在");
+          const versions = listSessionReviews(db, r.session_id);
+          return { ...serializeToolReview(db, r.session_id, r), link: `/essays/${r.session_id}?review=${r.id}`, versions: versions.map((v) => ({ reviewId: v.id, versionNo: v.version_no, status: v.status, score: v.total_score, band: v.band })) };
+        }
+        const sid = str(args.sessionId);
+        if (!sid) return err("请提供 sessionId 或 reviewId");
+        const session = getSessionRow(db, sid, userId);
+        if (!session) return err("作文档案不存在");
+        const versions = listSessionReviews(db, session.id);
+        const latestReady = [...versions].reverse().find((v) => v.status === "ready") ?? versions[versions.length - 1];
+        if (!latestReady) return err("该作文还没有提交任何批改");
+        return {
+          session: { id: session.id, title: session.title, essayKind: session.essay_kind, maxScore: session.max_score },
+          ...serializeToolReview(db, session.id, latestReady),
+          link: `/essays/${session.id}?review=${latestReady.id}`,
+          versions: versions.map((v) => ({ reviewId: v.id, versionNo: v.version_no, status: v.status, score: v.total_score, band: v.band })),
+        };
+      },
+    },
   ];
+}
+
+
+function serializeToolReview(_db: DB, sessionId: string, r: EssayReviewRow) {
+  const anns = JSON.parse(r.annotations_json || "[]") as Array<Record<string, unknown>>;
+  return {
+    ok: r.status === "ready",
+    status: r.status,
+    error: r.error,
+    sessionId,
+    reviewId: r.id,
+    versionNo: r.version_no,
+    essayKind: r.source_type,
+    totalScore: r.total_score,
+    maxScore: r.max_score,
+    band: r.band,
+    wordCount: r.word_count,
+    summary: r.summary,
+    dimensions: JSON.parse(r.dimensions_json || "[]"),
+    deductions: JSON.parse(r.deductions_json || "[]"),
+    themeAnalysis: JSON.parse(r.theme_analysis_json || "{}"),
+    topSuggestions: JSON.parse(r.top_suggestions_json || "[]"),
+    annotations: anns.slice(0, 40).map((a) => ({
+      kind: a.kind, quote: a.quote, comment: a.comment, replacement: a.replacement, placed: a.placed, start: a.start, end: a.end,
+    })),
+    polishExamples: JSON.parse(r.polish_examples_json || "[]"),
+    comparison: r.comparison_json ? JSON.parse(r.comparison_json) : null,
+  };
 }
 
 /** Run a tool and always produce a JSON string suitable for an agent. */

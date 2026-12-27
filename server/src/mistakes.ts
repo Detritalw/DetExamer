@@ -647,7 +647,7 @@ export function getMistakesView(db: DB, userId: string): Record<string, unknown>
     const rows = db
       .prepare(
         `SELECT e.*, q.number, q.type, q.stem, q.material, q.material_group, q.options_json, q.answer_json, q.explanation,
-                q.knowledge_points_json, q.answer_status, p.title AS paper_title, p.subject AS paper_subject
+                q.knowledge_points_json, q.answer_status, q.student_answer, q.capture_meta_json, p.title AS paper_title, p.subject AS paper_subject, p.origin AS paper_origin
          FROM mistake_entries e
          JOIN questions q ON q.id = e.question_id
          JOIN papers p ON p.id = e.paper_id
@@ -705,6 +705,7 @@ export function getMistakesView(db: DB, userId: string): Record<string, unknown>
         material: r.material ?? null,
         materialGroup: r.material_group ?? null,
         options: safeParse<unknown>(String(r.options_json ?? "[]"), []),
+        answer: safeParse<unknown>(String(r.answer_json ?? "null"), null),
         answerStatus: r.answer_status,
         knowledgePoints,
         confidence: latestWrong?.confidence ?? null,
@@ -718,6 +719,27 @@ export function getMistakesView(db: DB, userId: string): Record<string, unknown>
           latestCorrect: latestAttempt?.is_correct === 1,
         },
         answeredAt: latestWrong?.created_at ?? null,
+        paperOrigin: (r.paper_origin as string | undefined) ?? "import",
+        essaySessionId: (() => {
+          const meta = safeParse<{ essaySessionId?: unknown }>(String(r.capture_meta_json || "{}"), {});
+          return typeof meta.essaySessionId === "string" ? meta.essaySessionId : null;
+        })(),
+        essayReviewId: (() => {
+          const meta = safeParse<{ essayReviewId?: unknown }>(String(r.capture_meta_json || "{}"), {});
+          return typeof meta.essayReviewId === "string" ? meta.essayReviewId : null;
+        })(),
+        studentAnswer: (r.student_answer as string | null | undefined) ?? null,
+        redNotes: (() => {
+          const meta = safeParse<{ redNotes?: unknown[] }>(String(r.capture_meta_json || "{}"), {});
+          return Array.isArray(meta.redNotes) ? meta.redNotes.map(String).filter(Boolean) : [];
+        })(),
+        figures: (() => {
+          const meta = safeParse<{ figures?: Array<Record<string, unknown>> }>(String(r.capture_meta_json || "{}"), {});
+          const list = Array.isArray(meta.figures) ? meta.figures : [];
+          return list
+            .filter((f) => f && Array.isArray(f.bbox) && (f.bbox as unknown[]).length >= 4 && typeof f.sourceUrl === "string" && f.sourceUrl)
+            .map((f) => ({ label: typeof f.label === "string" ? f.label : "配图", bbox: f.bbox as number[], sourceUrl: f.sourceUrl as string }));
+        })(),
         annotatedNotes: notes,
         status: r.status,
         error: r.error,

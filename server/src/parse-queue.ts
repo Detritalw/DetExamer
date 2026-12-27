@@ -71,7 +71,7 @@ export class ParseQueue {
         .run(now);
       this.db
         .prepare(
-          `UPDATE papers SET parse_status = 'uploaded', updated_at = ?
+          `UPDATE papers SET parse_status = 'uploaded', parse_activity = '排队等待 Blora 解析…', updated_at = ?
            WHERE parse_status IN ('extracting', 'parsing') AND id IN (SELECT paper_id FROM import_jobs WHERE status = 'queued')`,
         )
         .run(now);
@@ -126,7 +126,7 @@ export class ParseQueue {
         )
         .run(jobId, paper.user_id, paperId, opts.batchId ?? null, opts.groupId ?? null, opts.maxAttempts ?? 2, now, now);
       this.db
-        .prepare("UPDATE papers SET parse_status = 'uploaded', parse_error = NULL, updated_at = ? WHERE id = ?")
+        .prepare("UPDATE papers SET parse_status = 'uploaded', parse_error = NULL, parse_activity = '排队等待 Blora 解析…', updated_at = ? WHERE id = ?")
         .run(now, paperId);
       if (opts.groupId) {
         this.db
@@ -201,7 +201,7 @@ export class ParseQueue {
     } catch (err) {
       // runPaperParse normally catches internally; guard against unexpected throws.
       const msg = err instanceof Error ? err.message : String(err);
-      this.db.prepare("UPDATE papers SET parse_status = 'failed', parse_error = ?, updated_at = ? WHERE id = ?").run(
+      this.db.prepare("UPDATE papers SET parse_status = 'failed', parse_error = ?, parse_activity = NULL, updated_at = ? WHERE id = ?").run(
         msg.slice(0, 1000),
         nowIso(),
         job.paper_id,
@@ -230,7 +230,7 @@ export class ParseQueue {
           .prepare("UPDATE import_jobs SET status = 'queued', stage = 'queued', error = ?, updated_at = ? WHERE id = ?")
           .run(`第 ${job.attempts} 次解析未成功，${Math.round(delay / 1000)} 秒后重试：${error.slice(0, 400)}`, now, job.id);
         this.db
-          .prepare("UPDATE papers SET parse_status = 'uploaded', updated_at = ? WHERE id = ?")
+          .prepare("UPDATE papers SET parse_status = 'uploaded', parse_activity = '上次解析未成功，等待自动重试…', updated_at = ? WHERE id = ?")
           .run(now, job.paper_id);
         if (job.group_id) {
           this.db.prepare("UPDATE import_groups SET status = 'queued', updated_at = ? WHERE id = ?").run(now, job.group_id);

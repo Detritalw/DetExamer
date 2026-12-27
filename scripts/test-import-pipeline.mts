@@ -19,7 +19,7 @@ import {
   auditQuestions,
   heuristicGroupFiles,
 } from "../server/src/import-utils.js";
-import { chunkText, mergeQuestionLists, runPaperParse, type ParsedQuestionPayload } from "../server/src/import.js";
+import { canonicalizeSharedMaterials, chunkText, extractAnswerItems, extractJsonFromText, fillListGroupMaterials, mergeQuestionLists, runPaperParse, type ParsedQuestionPayload } from "../server/src/import.js";
 import { assessBatch, getBatchDetail, stagingDirFor } from "../server/src/import-batches.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "detexam-import-test-"));
@@ -182,6 +182,61 @@ test("长文本分块不丢尾部且重叠去重保留不同题干同题号", ()
     [mkQ("1", "选择题第一大题第一小题完全独立题干AAAA"), mkQ("1", "阅读理解另一大题第一小题完全不同题干BBBB")],
   ]);
   assert.equal(distinctSameNumber.length, 2, "同题号但题干完全不同不能静默合并");
+});
+
+test("extractJsonFromText 与 extractAnswerItems 支持顶层数组及包裹对象", () => {
+  const bare = JSON.stringify([
+    { number: "1", section: "听力", answer: ["C"], explanation: null },
+    { number: "2", section: "听力", answer: ["B"], explanation: null },
+  ]);
+  const fromBare = extractAnswerItems({ text: bare });
+  assert.equal(fromBare.length, 2, "顶层 JSON 数组不能被丢弃");
+  assert.deepEqual(fromBare[0].answer, ["C"]);
+
+  const wrapped = extractAnswerItems({ text: "下面是结果：\n```json\n{\"items\":[{\"number\":\"3\",\"section\":null,\"answer\":[\"A\"],\"explanation\":null}]}\n```" });
+  assert.equal(wrapped.length, 1);
+  assert.equal(wrapped[0].number, "3");
+
+  assert.equal(extractAnswerItems({ text: "", structured: JSON.parse(bare) }).length, 2);
+  assert.equal(extractAnswerItems({ text: "", structured: { items: JSON.parse(bare) } }).length, 2);
+  assert.equal(extractAnswerItems({ text: "", structured: bare }).length, 2);
+
+  assert.deepEqual(extractJsonFromText('说明文字 { "a": "含}括号" } 尾部'), { a: "含}括号" });
+  assert.deepEqual(extractJsonFromText(bare), JSON.parse(bare));
+});
+
+test("共享材料跨分块标签漂移与同组 null 材料补全", () => {
+  const passage = "Museums, once quiet places filled with history...".repeat(30);
+  // Simulate q:1 where model writes material only on first item of group as instructed by prompt.
+  const list1 = [
+    mkQ("36", "____36____"), mkQ("37", "____37____"), mkQ("38", "____38____"), mkQ("39", "____39____"),
+  ].map((q) => ({ ...q, materialGroup: "七选五·AI与博物馆", material: null }));
+  list1[0].material = passage;
+  fillListGroupMaterials(list1);
+  assert.equal(list1[1].material, passage, "同一列表内同组题必须先补全材料再参与跨块合并");
+
+  const list0 = [mkQ("36", "____36____"), mkQ("37", "____37____"), mkQ("38", "____38____")].map((q) => ({
+    ...q, materialGroup: "七选五", material: q.number === "36" ? passage.slice(0, 200) : null,
+  }));
+  const merged = mergeQuestionLists([list0, list1]);
+  canonicalizeSharedMaterials(merged);
+  const g36 = merged.find((q) => q.number === "36");
+  assert.ok(g36?.material && g36.material.length >= 200);
+  for (const n of ["37", "38", "39"]) {
+    const row = merged.find((q) => q.number === n);
+    assert.equal(row?.materialGroup, g36?.materialGroup, `第${n}题 materialGroup 应与同组一致`);
+    assert.ok(row?.material && row.material.length > 1000, `第${n}题必须补全材料`);
+  }
+
+  // Neighbor bridge for null-material items with null materialGroup inside same-group neighbors.
+  const bridge = [
+    { ...mkQ("10", "____10____"), materialGroup: "完形填空", material: "完整短文材料".repeat(100) },
+    { ...mkQ("11", "____11____"), materialGroup: null, material: null },
+    { ...mkQ("12", "____12____"), materialGroup: "完形填空", material: null },
+  ];
+  canonicalizeSharedMaterials(bridge);
+  assert.equal(bridge[1].materialGroup, "完形填空");
+  assert.ok(bridge[1].material && bridge[1].material.startsWith("完整短文材料"));
 });
 
 test("规则兜底分组与质检报告", () => {
@@ -386,6 +441,101 @@ test("AI 分组模型不可用时自动回退规则预分组且不阻塞导入",
   assert.equal(allFiles.length, 2);
 });
 
+test("AI 分组输出为 Markdown 围栏 JSON / 纯文本时仍能容错解析并恢复", async () => {
+  const { createImportBatch, saveUploadedFileToBatch } = await import("../server/src/import-batches.js");
+  const batch = createImportBatch(db, user.id, { mode: "preview" });
+  const fakePart = (name: string, content: string) => ({
+    filename: name,
+    mimetype: "text/plain",
+    file: (async function* () { yield Buffer.from(content, "utf8"); })() as any,
+  });
+  await saveUploadedFileToBatch(db, config, batch, fakePart("物理试题.txt", "1. 题一\n2. 题二"), "高二物理/物理试题.txt");
+  await saveUploadedFileToBatch(db, config, batch, fakePart("物理答案.txt", "1. A\n2. B"), "高二物理/物理答案.txt");
+  const rows = db.prepare("SELECT id, name FROM import_files WHERE batch_id = ?").all(batch.id) as Array<{ id: string; name: string }>;
+  const qId = rows.find((r) => r.name.includes("试题"))!.id;
+  const aId = rows.find((r) => r.name.includes("答案"))!.id;
+
+  let calls = 0;
+  const fencedRun = async () => {
+    calls++;
+    // Model ignores outputSchema and returns Markdown fenced JSON with plain fileId strings in files.
+    return {
+      text: "```json\n" + JSON.stringify({
+        groups: [{ key: "p1", title: "高二物理测试卷", subject: "物理", confidence: 0.94, reason: "目录对应", files: [qId, aId] }],
+        unassignedFileIds: [],
+        warnings: [],
+      }) + "\n```",
+    };
+  };
+  const q = new ParseQueue(db, config, mockAgentRun);
+  const detail: any = await assessBatch(db, config, fencedRun, q, batch.id);
+  assert.equal(detail.status, "review");
+  assert.equal(detail.assessError, null, `围栏 JSON 容错解析成功不应报错：${detail.assessError}`);
+  assert.equal(calls, 1, "首次解析成功不应触发额外重试");
+  assert.equal(detail.pendingGroups.length, 1);
+  assert.equal(detail.pendingGroups[0].title, "高二物理测试卷");
+  assert.equal(detail.pendingGroups[0].files.length, 2);
+});
+
+test("AI 分组首次格式异常自动格式修复重试成功，且不继承旧会话", async () => {
+  const { createImportBatch, saveUploadedFileToBatch } = await import("../server/src/import-batches.js");
+  const batch = createImportBatch(db, user.id, { mode: "preview" });
+  const fakePart = (name: string, content: string) => ({
+    filename: name,
+    mimetype: "text/plain",
+    file: (async function* () { yield Buffer.from(content, "utf8"); })() as any,
+  });
+  await saveUploadedFileToBatch(db, config, batch, fakePart("英语试题.txt", "1. Choose A"), "高三英语/英语试题.txt");
+  const rows = db.prepare("SELECT id FROM import_files WHERE batch_id = ?").all(batch.id) as Array<{ id: string }>;
+  const seenKeys: string[] = [];
+  const retryOkRun = async (_uid: string, prompt: string, opts: any = {}) => {
+    seenKeys.push(String(opts.sessionKey || ""));
+    if (seenKeys.length === 1) {
+      assert.ok(prompt.includes("正确输出示例"), "加强后的提示词应包含格式示例");
+      return { text: "我觉得应该分一组，但是没有给你 JSON。" };
+    }
+    assert.ok(prompt.includes("上一次输出未通过结构校验"), "自动重试应携带具体格式错误反馈");
+    return {
+      text: "",
+      structured: {
+        groups: [{ key: "e1", title: "高三英语试卷", subject: "英语", confidence: 0.9, reason: "文件名匹配", files: [{ fileId: rows[0].id, role: "question", confidence: 0.9 }] }],
+        unassignedFileIds: [],
+        warnings: [],
+      },
+    };
+  };
+  const q = new ParseQueue(db, config, mockAgentRun);
+  const detail: any = await assessBatch(db, config, retryOkRun as any, q, batch.id);
+  assert.equal(seenKeys.length, 2, "首次结构无效应自动触发一次格式修复重试");
+  assert.notEqual(seenKeys[0], seenKeys[1], "重试必须使用不同的 sessionKey");
+  assert.equal(detail.assessError, null);
+  assert.equal(detail.pendingGroups[0].title, "高三英语试卷");
+});
+
+test("AI 分组连续两次结构无效时保留完整错误与模型原始输出供复制诊断", async () => {
+  const { createImportBatch, saveUploadedFileToBatch } = await import("../server/src/import-batches.js");
+  const batch = createImportBatch(db, user.id, { mode: "preview" });
+  const fakePart = (name: string, content: string) => ({
+    filename: name,
+    mimetype: "text/plain",
+    file: (async function* () { yield Buffer.from(content, "utf8"); })() as any,
+  });
+  await saveUploadedFileToBatch(db, config, batch, fakePart("生物试题.txt", "1. 细胞结构"), "生物/生物试题.txt");
+  const longBadOutput = "这不是 JSON，只是模型的一段话。" + "补充解释内容用来验证不会被 120 字截断。".repeat(25);
+  let calls = 0;
+  const badRun = async () => {
+    calls++;
+    return { text: longBadOutput, finishReason: "stop" };
+  };
+  const q = new ParseQueue(db, config, mockAgentRun);
+  const detail: any = await assessBatch(db, config, badRun as any, q, batch.id);
+  assert.equal(calls, 2, "两次尝试都应执行");
+  assert.ok(detail.assessError, "连续失败应写入 assessError");
+  assert.ok(detail.assessError.includes(longBadOutput), "完整错误详情必须包含完整原始模型输出（不被 120 字截断）");
+  assert.ok(detail.assessError.includes(batch.id) && detail.assessError.includes("finishReason"), "完整详情应包含批次 ID 与 finishReason");
+  assert.ok(detail.pendingGroups.length >= 1, "回退预分组依然可用");
+});
+
 test("前端显式合并与独立模式分组构造", async () => {
   const { buildDirectGroups, isClientNoise } = await import("../web/src/upload-helpers.js");
   const files = [
@@ -401,6 +551,66 @@ test("前端显式合并与独立模式分组构造", async () => {
   assert.ok(sep.every((g) => g.files[0].role === "question"));
   assert.equal(isClientNoise("__MACOSX/._a.pdf"), true);
   assert.equal(isClientNoise("高三/数学.pdf"), false);
+});
+
+test("答案文件返回裸数组时答案仍标为 confirmed 并清理存疑说明", async () => {
+  const pid = "bare-array-ans-paper";
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO papers (id, user_id, title, subject, status, source_name, source_mime, parse_status, created_at, updated_at)
+     VALUES (?, ?, '裸数组答案卷', '英语', 'draft', 'q.txt、a.txt', 'text/plain', 'queued', ?, ?)`,
+  ).run(pid, user.id, now, now);
+  fs.mkdirSync(path.join(config.filesDir, pid), { recursive: true });
+  fs.writeFileSync(path.join(config.filesDir, pid, "source0.txt"), "1. Q1\n2. Q2\n3. Q3");
+  fs.writeFileSync(path.join(config.filesDir, pid, "source1.txt"), "1.C\n2.B\n3.A");
+  db.prepare("INSERT INTO files (id, user_id, paper_id, kind, name, mime, sha256, bytes, created_at, role) VALUES ('ba-f0', ?, ?, 'source:source0.txt', '试卷.txt', 'text/plain', 's1', 20, ?, 'question')").run(user.id, pid, now);
+  db.prepare("INSERT INTO files (id, user_id, paper_id, kind, name, mime, sha256, bytes, created_at, role) VALUES ('ba-f1', ?, ?, 'source:source1.txt', '纯答案版.txt', 'text/plain', 's2', 20, ?, 'answer')").run(user.id, pid, now);
+
+  const bareArrayRun = async (_uid: string, _prompt: string, opts: { sessionKey?: string } = {}): Promise<any> => {
+    const key = opts.sessionKey || "";
+    if (key.includes(":ans:")) {
+      // Reproduce real model output: bare top-level JSON array, no structured.output event.
+      return {
+        text: JSON.stringify([
+          { number: "1", section: "听力", answer: ["C"], explanation: null },
+          { number: "2", section: "阅读", answer: ["B"], explanation: null },
+          { number: "3", section: "阅读", answer: ["A"], explanation: null },
+        ]),
+        sessionId: "s",
+        runId: "r",
+        finishReason: "stop",
+      };
+    }
+    if (key.includes(":q:")) {
+      return {
+        text: JSON.stringify({
+          title: "裸数组答案卷",
+          subject: "英语",
+          questions: [
+            { number: "1", type: "single", stem: "听力第1题题干完整文本", options: ["A. 甲", "B. 乙", "C. 丙"], answer: null, answerStatus: "uncertain", explanation: "听力题，需结合录音内容作答。", confidence: 0.4 },
+            { number: "2", type: "single", stem: "阅读第2题题干完整文本", options: ["A. 甲", "B. 乙"], answer: ["C"], answerStatus: "ai-derived", explanation: "AI 猜测为 C", confidence: 0.5 },
+            { number: "3", type: "single", stem: "阅读第3题题干完整文本", options: ["A. 甲", "B. 乙"], answer: ["A"], answerStatus: "confirmed", explanation: "卷内自带解析保留", confidence: 0.9 },
+          ],
+        }),
+        sessionId: "s",
+        runId: "r",
+        finishReason: "stop",
+      };
+    }
+    return { text: "{}", sessionId: "s", runId: "r" };
+  };
+
+  await runPaperParse(db, config, bareArrayRun as any, pid);
+  const p = db.prepare("SELECT parse_status, parse_error, parse_report_json FROM papers WHERE id = ?").get(pid) as any;
+  assert.equal(p.parse_status, "ready", `解析应成功: ${p.parse_error}`);
+  const qs = db.prepare("SELECT number, answer_json, answer_status, explanation FROM questions WHERE paper_id = ? ORDER BY sort_order").all(pid) as any[];
+  assert.deepEqual(qs.map((q) => [q.number, q.answer_status, JSON.parse(q.answer_json)]), [
+    ["1", "confirmed", ["C"]],
+    ["2", "confirmed", ["B"]],
+    ["3", "confirmed", ["A"]],
+  ]);
+  assert.equal(qs[0].explanation, "听力题，需结合录音内容作答。", "简短听力提示可保留");
+  assert.equal(qs[2].explanation, "卷内自带解析保留", "已确认题目不被纯答案文件覆盖");
 });
 
 let failed = 0;

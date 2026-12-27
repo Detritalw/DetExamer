@@ -4,7 +4,7 @@ import { api, authHeaders, withBasePath } from "../../api";
 import { useConfirm } from "../ui";
 import { useFocusMode, useLeaveFocusCallback } from "../../focus";
 import { useIsExitingLayer } from "../RouteTransition";
-import { IconArrowLeft, IconArrowRight, IconCheck, IconGrid } from "../../icons";
+import { IconArrowLeft, IconArrowRight, IconCheck, IconClock, IconGrid } from "../../icons";
 import { BloraAvatar } from "../BloraAvatar";
 import { Markdown } from "../Markdown";
 import { QuestionCard, type LiveAnnotationEvent } from "./QuestionCard";
@@ -15,6 +15,7 @@ import { FocusBar } from "./FocusBar";
 import { BloraPageLoader } from "../BloraLoader";
 import {
   answerText,
+  formatDurationText,
   formatElapsed,
   isInkAnswer,
   isUnansweredValue,
@@ -32,6 +33,10 @@ function toSubmitResult(r: SessionResponse | undefined) {
 
 function attemptPosStorageKey(attemptId: string) {
   return `detexam_attempt_progress_${attemptId}`;
+}
+
+function attemptQtimeStorageKey(attemptId: string) {
+  return `detexam_attempt_qtime_${attemptId}`;
 }
 
 export function PracticeRunner({
@@ -87,6 +92,10 @@ export function PracticeRunner({
   const [liveAnnotationEvents, setLiveAnnotationEvents] = useState<LiveAnnotationEvent[]>([]);
   const liveAnnotationSeq = useRef(0);
   const [elapsed, setElapsed] = useState(0);
+  const [qElapsed, setQElapsed] = useState<Record<string, number>>({});
+  const latestQidRef = useRef<string | null>(null);
+  const qElapsedRef = useRef(qElapsed);
+  qElapsedRef.current = qElapsed;
   const latestIndexRef = useRef(0);
   latestIndexRef.current = index;
   const elapsedRef = useRef(0);
@@ -124,6 +133,22 @@ export function PracticeRunner({
     setAnswers(nextAnswers);
     setConfidence(nextConf);
     setElapsed(s.elapsedSec);
+    const nextQElapsed: Record<string, number> = {};
+    for (const [qid, r] of Object.entries(s.responses)) {
+      if (typeof r.timeMs === "number" && r.timeMs > 0) nextQElapsed[qid] = Math.round(r.timeMs / 1000);
+    }
+    if (!s.finished) {
+      try {
+        const raw = localStorage.getItem(attemptQtimeStorageKey(s.attemptId));
+        if (raw) {
+          const saved = JSON.parse(raw) as Record<string, unknown>;
+          for (const [k, v] of Object.entries(saved)) {
+            if (typeof v === "number" && v > 0) nextQElapsed[k] = Math.max(nextQElapsed[k] ?? 0, Math.floor(v));
+          }
+        }
+      } catch {}
+    }
+    setQElapsed(nextQElapsed);
   }, []);
 
   const loadSession = useCallback(async () => {
@@ -182,10 +207,29 @@ export function PracticeRunner({
 
   useEffect(() => {
     const t = setInterval(() => {
-      if (!sessionRef.current?.finished && document.visibilityState !== "hidden") setElapsed((e) => e + 1);
+      const s = sessionRef.current;
+      if (!s?.finished && document.visibilityState !== "hidden") {
+        setElapsed((e) => e + 1);
+        const qid = latestQidRef.current;
+        if (qid) {
+          setQElapsed((prev) => ({ ...prev, [qid]: (prev[qid] ?? 0) + 1 }));
+        }
+      }
     }, 1000);
     return () => clearInterval(t);
   }, []);
+
+  // Persist per-question active time so resuming an attempt keeps each question's spent time.
+  useEffect(() => {
+    const s = session;
+    if (!s || s.finished) return;
+    const t = window.setTimeout(() => {
+      try {
+        localStorage.setItem(attemptQtimeStorageKey(s.attemptId), JSON.stringify(qElapsedRef.current));
+      } catch {}
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [qElapsed, session?.attemptId, session?.finished]);
 
   // Mobile focus: each new question starts at the top of the reading column.
   useEffect(() => {
@@ -215,7 +259,7 @@ export function PracticeRunner({
     try {
       const r = await api<{ answered?: boolean; gradedBy?: string }>(`/api/attempts/${s.attemptId}/responses/${qid}`, {
         method: "POST",
-        body: JSON.stringify({ answer: ans ?? null, confidence: conf }),
+        body: JSON.stringify({ answer: ans ?? null, confidence: conf, timeMs: (qElapsedRef.current[qid] ?? 0) * 1000 }),
       });
       setSession((prev) => {
         if (!prev) return prev;
@@ -359,7 +403,10 @@ export function PracticeRunner({
     try {
       const r = await api<{ session?: AttemptSession }>(`/api/attempts/${s.attemptId}/restart`, { method: "POST", body: JSON.stringify({}) });
       if (r.session) {
-        try { localStorage.removeItem(attemptPosStorageKey(s.attemptId)); } catch {}
+        try {
+          localStorage.removeItem(attemptPosStorageKey(s.attemptId));
+          localStorage.removeItem(attemptQtimeStorageKey(s.attemptId));
+        } catch {}
         applySession(r.session);
         setNotice(null);
         setSheetOpen(false);
@@ -402,7 +449,11 @@ export function PracticeRunner({
     try {
       const r = await api<SessionResponse>(`/api/attempts/${s.attemptId}/responses/${q.id}`, {
         method: "POST",
-        body: JSON.stringify({ answer: ans, confidence: confidenceRef.current[q.id] ?? null }),
+        body: JSON.stringify({
+          answer: ans,
+          confidence: confidenceRef.current[q.id] ?? null,
+          timeMs: (qElapsedRef.current[q.id] ?? 0) * 1000,
+        }),
       });
       setSession((prev) => {
         if (!prev) return prev;
@@ -421,6 +472,7 @@ export function PracticeRunner({
               gradedBy: r.gradedBy,
               answered: true,
               officialAnswer: r.officialAnswer,
+              pastStudentAnswer: r.pastStudentAnswer ?? null,
               explanation: r.explanation,
               answerStatus: r.answerStatus,
             },
@@ -623,6 +675,22 @@ export function PracticeRunner({
       : `共用材料 · 共 ${materialGroupQuestions.length} 题`
     : null;
 
+  latestQidRef.current = q?.id ?? null;
+  const suggestedSec = typeof q.suggestedTimeSec === "number" && q.suggestedTimeSec > 0 ? q.suggestedTimeSec : null;
+  const currentQSpent = qElapsed[q.id] ?? 0;
+  const timeRatio = suggestedSec ? currentQSpent / suggestedSec : 0;
+  const overSuggested = suggestedSec != null && currentQSpent > suggestedSec;
+  const nearSuggested = !overSuggested && timeRatio >= 0.8;
+  const examDurationSec = session.examDurationSec ?? null;
+  const remainingExamSec = examDurationSec != null ? examDurationSec - elapsed : null;
+  const examUrgent = remainingExamSec != null && remainingExamSec <= Math.max(300, Math.round((examDurationSec ?? 0) * 0.1));
+  const examOver = remainingExamSec != null && remainingExamSec < 0;
+  const examLimitPill = (
+    <span className="pill exam-limit-pill" title="整卷考试时长（Blora 按考试时长规划）">
+      <IconClock width={12} height={12} />限时 {session.examDurationMin} 分钟
+    </span>
+  );
+
   return (
     <div className={`focus-shell${agentOpen ? " with-agent" : ""}`}>
       <FocusBar
@@ -631,12 +699,22 @@ export function PracticeRunner({
         meta={(
           <>
             {session.examMode && <span className="pill warn exam-banner">整卷考试</span>}
+            {session.examMode && examDurationSec != null && examLimitPill}
             <div className="focus-progress" title={session.examMode ? `已填写 ${filledCount}/${session.questions.length}` : `已提交 ${gradedCount}/${session.questions.length}`}>
               <span className="small muted">{index + 1} / {session.questions.length}</span>
               <div className="focus-progress-track"><div style={{ width: `${progress}%` }} /></div>
               {!session.examMode && <span className="small muted">对 {correctCount}</span>}
             </div>
-            <span className="focus-timer">{formatElapsed(elapsed)}</span>
+            {session.examMode && remainingExamSec != null ? (
+              <span
+                className={`focus-timer exam-countdown${examOver ? " err" : examUrgent ? " warn" : ""}`}
+                title={`考试剩余时间（总时长 ${session.examDurationMin} 分钟，已用 ${formatElapsed(elapsed)}）`}
+              >
+                {examOver ? "超时 " : "剩余 "}{formatElapsed(Math.abs(remainingExamSec))}
+              </span>
+            ) : (
+              <span className="focus-timer" title="本次练习累计用时">{formatElapsed(elapsed)}</span>
+            )}
           </>
         )}
       >
@@ -691,6 +769,11 @@ export function PracticeRunner({
         {sheetOpen && (
           <AnswerSheet
             questionIds={questionIds}
+            questions={session.questions.map((x) => ({ id: x.id, suggestedTimeSec: x.suggestedTimeSec ?? null }))}
+            qElapsed={qElapsed}
+            examDurationMin={session.examDurationMin ?? null}
+            examDurationSec={session.examDurationSec ?? null}
+            elapsedSec={elapsed}
             index={index}
             responses={session.responses}
             examMode={session.examMode}
@@ -707,6 +790,40 @@ export function PracticeRunner({
         )}
 
         <div className="focus-main" ref={focusMainRef}>
+          {(suggestedSec != null || examDurationSec != null) && (
+            <div className={`q-time-bar${overSuggested ? " over" : nearSuggested ? " near" : ""}`} aria-label="做题时间参考">
+              <div className="q-time-main">
+                <IconClock width={15} height={15} />
+                {suggestedSec != null ? (
+                  <>
+                    <span className="q-time-suggested">建议用时 <strong>{formatDurationText(suggestedSec)}</strong></span>
+                    <span className="q-time-sep">·</span>
+                    <span className="q-time-spent">本题已用 <strong>{formatElapsed(currentQSpent)}</strong></span>
+                    <span className={`pill ${overSuggested ? "err" : nearSuggested ? "warn" : "ok"}`}>
+                      {overSuggested
+                        ? `超出建议 ${formatElapsed(currentQSpent - suggestedSec)}`
+                        : `建议剩余 ${formatElapsed(suggestedSec - currentQSpent)}`}
+                    </span>
+                  </>
+                ) : (
+                  <span className="q-time-suggested">本题未规划用时</span>
+                )}
+              </div>
+              {remainingExamSec != null && (
+                <div className="q-time-exam">
+                  <span className="small muted">全卷已用 {formatElapsed(elapsed)}</span>
+                  <span className={`small${examOver || examUrgent ? " exam-remaining-alert" : ""}`}>
+                    {examOver ? `已超时 ${formatElapsed(-remainingExamSec)}` : `考试剩余 ${formatElapsed(remainingExamSec)}`}
+                  </span>
+                </div>
+              )}
+              {suggestedSec != null && (
+                <div className="q-time-track" title={`建议 ${formatDurationText(suggestedSec)}，已用 ${formatElapsed(currentQSpent)}`}>
+                  <div style={{ width: `${Math.min(100, Math.round(timeRatio * 100))}%` }} />
+                </div>
+              )}
+            </div>
+          )}
           <div key={q.id} className={`wb-card question-paper q-slide-${slideDir}`}>
             <QuestionCard
               q={q}
@@ -780,6 +897,12 @@ export function PracticeRunner({
                     <div className="focus-answer-label" style={{ marginTop: 12 }}>Blora 评估意见</div>
                     <Markdown text={done.aiFeedback} className="md-inline" />
                   </>
+                )}
+                {done.pastStudentAnswer != null && done.pastStudentAnswer !== "" && (
+                  <div className="past-answer-box">
+                    <span className="small muted">纸上当时作答</span>
+                    <strong>{done.pastStudentAnswer}</strong>
+                  </div>
                 )}
                 <div className="focus-answer-label" style={{ marginTop: 12 }}>正确答案</div>
                 <div className="focus-answer">{answerText(done.officialAnswer) || "（未提供）"}</div>

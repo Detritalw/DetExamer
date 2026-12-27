@@ -4,6 +4,7 @@ import { Markdown } from "../Markdown";
 import { IconCheck } from "../../icons";
 import { TYPE_LABEL, answerText, formatElapsed, isInkAnswer, isUnansweredValue, type AttemptSession, type SessionResponse } from "./types";
 import { InkAnswerView } from "./HandwritingPad";
+import { QuestionFigures } from "../CroppedFigure";
 
 function resToView(r: SessionResponse | undefined): { isCorrect: number | null; selfGrade: string | null; aiFeedback: string | null; officialAnswer: unknown; explanation: string | null; answerStatus?: string | null; errorCause: string | null; gradedBy: string } | undefined {
   if (!r) return undefined;
@@ -183,6 +184,7 @@ export function AttemptSummary({
               {open && (
                 <div className="summary-detail">
                   <div className="summary-stem">{q.stem}</div>
+                  <QuestionFigures figures={q.figures} maxHeight={220} />
                   {q.options.length > 0 && (
                     <div className="small muted" style={{ marginTop: 6 }}>
                       {q.options.map((o) => `${o.key}. ${o.text}`).join("　")}

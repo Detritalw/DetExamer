@@ -38,6 +38,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_paper: "读取试卷与题目",
   create_paper: "新建试卷",
   update_paper: "修改试卷信息",
+  plan_paper_time: "规划做题时间",
   delete_paper: "删除试卷",
   get_paper_text: "读取原卷文本",
   list_paper_sources: "查看原卷文件",
@@ -75,6 +76,8 @@ const TOOL_LABELS: Record<string, string> = {
   evaluate_analysis: "评估学情报告",
   list_notifications: "查看通知",
   mark_notifications_read: "标记通知已读",
+  review_essay: "精细批改作文",
+  get_essay_review: "查看作文批改报告",
 };
 
 export function toolLabel(name: string): string {
@@ -218,7 +221,9 @@ export function registerAgentPanelRoutes(app: FastifyInstance, ctx: Ctx): void {
     lines.push("1. 普通写操作（改标题、补解析、改答案状态、发布试卷等）直接调用工具执行，完成后用简洁中文说明你改了什么。");
     lines.push("2. 涉及删除试卷（delete_paper）或删除题目（delete_question）时，直接调用对应工具即可，系统会自动向用户弹出确认框；不要用纯文字反复询问用户是否删除。若返回 cancelled=true，说明用户拒绝了，请停止删除并告知。");
     lines.push("3. 修改答案状态时 answerStatus 取值只能是 confirmed（已确认）、ai-derived（AI 推导）、uncertain（存疑）。题目类型 type 取值 single / multiple / judge / fill / essay。");
-    lines.push("4. 回答保持简洁实用，适当使用 Markdown 列表或小标题，全部用中文。");
+    lines.push("4. 导入试卷与考试时间规划：导入或批量导入确认后会自动规划整卷考试时长 examDurationMin（分钟）与每题建议用时 suggestedTimeSec（秒），并保证所有题建议用时之和严格等于考试时长。时长优先级：用户显式指定（import_paper.examDurationMin 或分组 examDurationMin）> 试卷卷面标注 > 高考科目标准（语文150、数学120、英语/外语120、物理/历史/化学/生物/政治/地理75、文综/理综150 分钟）> AI 估算。若用户指定了考试时长或改了单题建议用时，调用 plan_paper_time（或 update_paper 带 examDurationMin）让 Blora 重新规划，不要只手工改几道题导致总时长超支。");
+    lines.push("5. 作文精细批改：当用户要求批改作文（语文作文、英语应用文、读后续写或自定义评分标准）时，调用 review_essay（传 essayText、essayKind：chinese_gaokao / english_practical / english_continuation / custom，以及题目材料 promptMaterial、写作要求 promptRequirements、可选满分 maxScore 与自定义细则 rubricText）。批改严格按高考/指定细则给分档、维度分、圈画批注与升格对照，不整篇代写范文。批改完成后告诉用户分数与档位，并引导用户到「作文」页（/essays）查看原文逐句圈画批注和提交改后复评。查看历史批改与复评涨跌用 get_essay_review。");
+    lines.push("6. 回答保持简洁实用，适当使用 Markdown 列表或小标题，全部用中文。");
     return lines.join("\n");
   }
 

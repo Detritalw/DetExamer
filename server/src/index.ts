@@ -4,9 +4,10 @@ import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import multipart from "@fastify/multipart";
-import { loadConfig } from "./config.js";
+import { MAX_ZIP_UPLOAD_BYTES } from "./zip-import.js";
+import { loadConfig, localServerBaseUrl, type AppConfig } from "./config.js";
 import { requireUser } from "./auth.js";
-import { openDb } from "./db.js";
+import { openDb, getSetting } from "./db.js";
 import { registerRoutes } from "./routes.js";
 import { registerPaperRoutes } from "./papers.js";
 import { registerImportBatchRoutes } from "./import-batch-routes.js";
@@ -21,6 +22,10 @@ import { registerMistakeRoutes } from "./mistakes.js";
 import { registerAnalysisRoutes } from "./analysis.js";
 import { registerMcpRoutes } from "./mcp.js";
 import { BloraWebManager } from "./blora-web.js";
+import { registerPwaRoutes } from "./pwa.js";
+import { registerPhotoCaptureRoutes } from "./photo-capture-routes.js";
+import { recoverInterruptedPhotoCaptures } from "./photo-capture.js";
+import { registerEssayRoutes } from "./essay-routes.js";
 import { startScheduler } from "./scheduler.js";
 import { setNotificationPushHook } from "./notifications.js";
 import { maybePushViaCrewRouter } from "./crewrouter-push.js";
@@ -28,21 +33,43 @@ import { GatewayKeyRegistry, registerGateway } from "./gateway.js";
 import { AgentManager } from "./agent.js";
 import { fetchIdentity, getAccessToken, getActiveConnection, refreshConnection } from "./crewrouter.js";
 
-async function main() {
+export interface RunningServer {
+  app: ReturnType<typeof Fastify>;
+  config: AppConfig;
+  port: number;
+  url: string;
+  close: () => Promise<void>;
+}
+
+export async function startServer(): Promise<RunningServer> {
   const config = loadConfig();
   const db = openDb(config.dataDir);
+  const savedBloraBin = getSetting<string>(db, "blora_bin", "").trim();
+  if (savedBloraBin) config.bloraBin = savedBloraBin;
   const keys = new GatewayKeyRegistry();
   const agents = new AgentManager(db, config, keys);
   const bloraWeb = new BloraWebManager(db, config, keys);
-  await bloraWeb.startProxy();
+  try {
+    await bloraWeb.startProxy();
+  } catch (err) {
+    appWarnOnStartup("Blora Web 代理端口启动失败（不影响主服务）", err);
+  }
 
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: 20 * 1024 * 1024, trustProxy: true });
 
   await app.register(cookie);
-  await app.register(multipart, { limits: { fileSize: Number(process.env.DETEXAM_MAX_FILE_BYTES || 20 * 1024 * 1024), files: Number(process.env.DETEXAM_MAX_BATCH_FILES || 500) } });
+  // Allow ZIP containers up to MAX_ZIP_UPLOAD_BYTES; saveUploadedFileToBatch still enforces
+  // MAX_FILE_BYTES (20MB default) per regular file.
+  await app.register(multipart, {
+    limits: {
+      fileSize: Math.max(Number(process.env.DETEXAM_MAX_FILE_BYTES || 20 * 1024 * 1024), MAX_ZIP_UPLOAD_BYTES),
+      files: Number(process.env.DETEXAM_MAX_BATCH_FILES || 500),
+    },
+  });
 
   const parseQueue = initParseQueue(db, config, (userId, prompt, options) => agents.run(userId, prompt, options));
   recoverImportBatches(db);
+  recoverInterruptedPhotoCaptures(db);
   parseQueue.start();
 
   // CSRF guard for state-changing API calls: allow requests whose Origin host matches
@@ -137,6 +164,36 @@ async function main() {
     return payload;
   });
 
+  // Local desktop shell lifecycle endpoint, enabled only when a per-launch token is provided.
+  const shutdownToken = process.env.DETEXAM_SHUTDOWN_TOKEN ?? "";
+  let closing: Promise<void> | null = null;
+  let stopTimers: (() => void) | null = null;
+
+  const closeServer = () => {
+    if (closing) return closing;
+    closing = (async () => {
+      stopTimers?.();
+      bloraWeb.stop();
+      bloraWeb.stopProxy();
+      await agents.closeAll().catch(() => {});
+      await app.close().catch(() => {});
+      try { db.close(); } catch { /* ignore */ }
+    })();
+    return closing;
+  };
+
+  if (shutdownToken) {
+    app.post("/api/desktop/shutdown", async (req, reply) => {
+      const token = req.headers["x-detexam-shutdown-token"];
+      if (token !== shutdownToken) return reply.code(403).send({ error: "forbidden" });
+      reply.code(202).send({ ok: true });
+      setTimeout(() => {
+        void closeServer().finally(() => process.exit(0));
+      }, 50).unref();
+      return;
+    });
+  }
+
   // Serve SSE and streaming without compression buffering concerns; default JSON parser handles API bodies.
   registerRoutes(app, { db, config, keys, agents, bloraWeb });
   registerPaperRoutes(app, { db, config, agents });
@@ -175,6 +232,9 @@ async function main() {
     }
   });
   registerGateway(app, db, config, keys);
+  registerPwaRoutes(app);
+  registerPhotoCaptureRoutes(app, { db, config });
+  registerEssayRoutes(app, { db, config });
 
   if (config.webDist) {
     await app.register(fastifyStatic, { root: config.webDist, prefix: "/" });
@@ -230,27 +290,41 @@ async function main() {
   const profileTimer = setInterval(() => { void syncProfiles(); }, 10 * 60_000);
   profileTimer.unref?.();
   await app.listen({ port: config.port, host: config.host });
-  app.log.info(`DetExam listening on http://${config.host}:${config.port}`);
+  const address = app.server.address();
+  const boundPort = typeof address === "object" && address ? address.port : config.port;
+  // Keep config.port in sync with the real port when PORT=0 was requested so
+  // child processes, OAuth callbacks and local gateway URLs resolve correctly.
+  config.port = boundPort;
+  const url = localServerBaseUrl(config);
+  app.log.info(`DetExam listening on ${url}`);
   if (config.devProvider) app.log.info(`Dev provider enabled: ${config.devProvider.baseUrl}`);
   void syncProfiles();
+  process.stdout.write(`DETEXAM_READY ${JSON.stringify({ port: boundPort, url })}\n`);
 
-  const shutdown = async () => {
+  stopTimers = () => {
     clearInterval(refreshTimer);
     clearInterval(profileTimer);
     stopScheduler();
     parseQueue.stop();
-    bloraWeb.stop();
-    bloraWeb.stopProxy();
-    setTimeout(() => process.exit(0), 1500).unref();
-    await agents.closeAll().catch(() => {});
-    await app.close().catch(() => {});
+  };
+
+  const shutdown = async () => {
+    await closeServer();
     process.exit(0);
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+
+  return { app, config, port: boundPort, url, close: closeServer };
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+function appWarnOnStartup(message: string, err: unknown): void {
+  console.warn(`[detexam] ${message}: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+if (process.env.DETEXAM_NO_AUTOSTART !== "1") {
+  startServer().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

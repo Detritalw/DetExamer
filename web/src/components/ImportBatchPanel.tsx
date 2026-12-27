@@ -2,7 +2,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useConfirm } from "./ui";
-import { IconAdd, IconCheck, IconClose, IconFiles, IconRetry, IconTrash, IconWarning } from "../icons";
+import { IconAdd, IconCheck, IconClose, IconCopy, IconFiles, IconRetry, IconTrash, IconWarning } from "../icons";
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // fall through to textarea fallback (e.g. non-secure context over HTTP)
+    }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+import { ParseActivity } from "./ParseActivity";
 
 interface ReportView {
   questionCount: number;
@@ -48,6 +71,7 @@ interface BatchGroupView {
     subject: string | null;
     parseStatus: string;
     parseError: string | null;
+    parseActivity?: string | null;
     questionCount: number;
     report: ReportView | null;
   };
@@ -195,6 +219,14 @@ export function ImportBatchPanel({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<string[]>([]);
+  const [copiedAssessError, setCopiedAssessError] = useState(false);
+  const copyResetRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetRef.current) window.clearTimeout(copyResetRef.current);
+    };
+  }, []);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const lastSigRef = useRef("");
   const prevStatusRef = useRef<string>("");
@@ -208,6 +240,13 @@ export function ImportBatchPanel({
     setDetail(d);
     const statusFinishedAssess = prevStatusRef.current === "assessing" && d.status !== "assessing";
     prevStatusRef.current = d.status;
+    if (statusFinishedAssess) {
+      if (d.assessError) {
+        setNotice(null);
+      } else {
+        setNotice("AI 分组已完成，请核对分组与答案角色后确认导入。");
+      }
+    }
     if (!dirtyRef.current || force || statusFinishedAssess) {
       dirtyRef.current = false;
       setDirty(false);
@@ -318,6 +357,7 @@ export function ImportBatchPanel({
     setBusyAction("assess");
     setActionErrors([]);
     setNotice(null);
+    setCopiedAssessError(false);
     try {
       await api(`/api/import-batches/${batchId}/assess`, { method: "POST" });
       dirtyRef.current = false;
@@ -327,6 +367,27 @@ export function ImportBatchPanel({
       setActionErrors([e instanceof Error ? e.message : "启动智能评估失败"]);
     } finally {
       setBusyAction(null);
+    }
+  }
+
+  async function copyAssessError() {
+    if (!detail?.assessError) return;
+    const fullText = [
+      "【DetExam AI 分组失败完整诊断信息】",
+      `导出时间：${new Date().toLocaleString()}`,
+      `批次 ID：${detail.id}`,
+      `批次状态：${detail.status}`,
+      `统计：文件总数 ${detail.counts.total}，待确认分组 ${detail.counts.pendingGroups}，未分组文件 ${detail.counts.unassigned}`,
+      "",
+      detail.assessError,
+    ].join("\n");
+    try {
+      await copyTextToClipboard(fullText);
+      setCopiedAssessError(true);
+      if (copyResetRef.current) window.clearTimeout(copyResetRef.current);
+      copyResetRef.current = window.setTimeout(() => setCopiedAssessError(false), 2200);
+    } catch {
+      setActionErrors(["复制失败，请展开完整错误详情后手动全选复制"]);
     }
   }
 
@@ -527,7 +588,7 @@ export function ImportBatchPanel({
           )}
         </div>
         <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-          {detail && draftGroups.length > 0 && detail.status !== "assessing" && (
+          {detail && detail.status !== "assessing" && (draftGroups.length > 0 || detail.assessError) && (
             <button className="btn" onClick={() => void reassess()} disabled={busyAction !== null}>
               <IconRetry width={15} height={15} />重新智能评估
             </button>
@@ -545,7 +606,41 @@ export function ImportBatchPanel({
       </div>
 
       {notice && <div className="import-note ok-note">{notice}</div>}
-      {detail?.assessError && <div className="import-note warn-note"><IconWarning width={16} height={16} />{detail.assessError}</div>}
+      {detail?.assessError && detail.status !== "assessing" && (
+        <div className="import-note warn-note assess-error-card" role="alert">
+          <div className="assess-error-top">
+            <div className="assess-error-title">
+              <IconWarning width={16} height={16} />
+              <strong>AI 分组失败（已回退规则预分组）</strong>
+            </div>
+            <div className="assess-error-actions">
+              <button
+                type="button"
+                className={`btn small-btn${copiedAssessError ? " primary" : ""}`}
+                onClick={() => void copyAssessError()}
+                title="复制完整错误内容（含批次 ID、模型、错误详情与模型原始输出）"
+              >
+                {copiedAssessError ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
+                <span>{copiedAssessError ? "已复制" : "复制完整错误"}</span>
+              </button>
+              <button
+                type="button"
+                className="btn primary small-btn"
+                onClick={() => void reassess()}
+                disabled={busyAction !== null || detail.status === "assessing"}
+                title="使用全新会话和加强后的提示词重新执行 AI 分组"
+              >
+                <IconRetry width={14} height={14} />
+                <span>重试 AI 分组</span>
+              </button>
+            </div>
+          </div>
+          <div className="small" style={{ marginBottom: 6 }}>
+            {detail.assessError.split("\n")[0]} 下方为完整诊断信息（可直接滚动查看，或点击「复制完整错误」反馈问题）：
+          </div>
+          <pre className="assess-error-pre">{detail.assessError}</pre>
+        </div>
+      )}
       {actionErrors.length > 0 && (
         <div className="import-note err-note">
           {actionErrors.map((m, i) => <div key={i}>{m}</div>)}
@@ -770,6 +865,7 @@ export function ImportBatchPanel({
                           )}
                         </div>
                       </div>
+                      <ParseActivity status={st} activity={g.paper?.parseActivity} />
                       {g.paper?.parseError && <div className="small import-error-text">{g.paper.parseError}</div>}
                       {report && (
                         <div className="small muted" style={{ marginTop: 4 }}>

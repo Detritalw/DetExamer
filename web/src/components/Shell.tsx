@@ -14,18 +14,22 @@ import {
   IconMore,
   IconNotebook,
   IconPractice,
+  IconEssay,
 } from "../icons";
 import { BloraMark } from "./BloraAvatar";
 import { Wallpaper } from "./Wallpaper";
 
 const NAV = [
   { to: "/", label: "今日", icon: IconHome },
-  { to: "/library", label: "试卷库", icon: IconLibrary },
   { to: "/practice", label: "做题", icon: IconPractice },
+  { to: "/library", label: "试卷库", icon: IconLibrary },
   { to: "/mistakes", label: "错题本", icon: IconNotebook },
+  { to: "/essays", label: "作文", icon: IconEssay },
+];
+
+const SECONDARY_NAV = [
   { to: "/agent", label: "Blora Agent", icon: BloraMark },
-  { to: "/analysis", label: "学情", icon: IconAnalysis },
-  { to: "/notifications", label: "通知", icon: IconBell },
+  { to: "/analysis", label: "学情分析", icon: IconAnalysis },
 ];
 
 /** Mobile bottom tab bar: 4 primary destinations + 「更多」 (browse) mirroring iOS UITabBar. */
@@ -36,8 +40,8 @@ const MOBILE_TABS: Array<{
   match: (path: string) => boolean;
 }> = [
   { to: "/", label: "今日", icon: IconHome, match: (p) => p === "/" },
-  { to: "/library", label: "试卷库", icon: IconLibrary, match: (p) => p.startsWith("/library") },
   { to: "/practice", label: "做题", icon: IconPractice, match: (p) => p.startsWith("/practice") },
+  { to: "/library", label: "试卷库", icon: IconLibrary, match: (p) => p.startsWith("/library") },
   { to: "/mistakes", label: "错题本", icon: IconNotebook, match: (p) => p.startsWith("/mistakes") },
   {
     to: "/more",
@@ -48,10 +52,12 @@ const MOBILE_TABS: Array<{
 ];
 
 function mobilePageMeta(pathname: string): { title: string; back?: { to: string; label: string } } {
-  if (pathname.startsWith("/library/")) return { title: "校对试卷", back: { to: "/library", label: "试卷库" } };
+  if (pathname.startsWith("/library/")) return { title: "试卷详情", back: { to: "/library", label: "试卷库" } };
   if (pathname.startsWith("/library")) return { title: "试卷库" };
   if (pathname.startsWith("/practice")) return { title: "做题" };
   if (pathname.startsWith("/mistakes")) return { title: "错题本" };
+  if (pathname === "/essays") return { title: "作文批改", back: { to: "/more", label: "更多" } };
+  if (pathname.startsWith("/essays")) return { title: "作文批改", back: { to: "/essays", label: "作文" } };
   if (pathname.startsWith("/agent")) return { title: "Blora Agent", back: { to: "/more", label: "更多" } };
   if (pathname.startsWith("/analysis")) return { title: "学情", back: { to: "/more", label: "更多" } };
   if (pathname.startsWith("/notifications")) return { title: "通知", back: { to: "/more", label: "更多" } };
@@ -449,11 +455,15 @@ export function Shell({
                 </NavLink>
               ))}
             </nav>
-            <div className="sidebar-foot">
-              数据保存在本机
-              <br />
-              设置里可以切换浅色 / 深色
+            <div className="sidebar-sub">
+              {SECONDARY_NAV.map((n) => (
+                <NavLink key={n.to} to={n.to} className={({ isActive }) => `sidebar-sub-link ${isActive ? "active" : ""}`}>
+                  <n.icon width={16} height={16} />
+                  {n.label}
+                </NavLink>
+              ))}
             </div>
+            <div className="sidebar-foot">数据保存在本机</div>
           </aside>
           <main className="main">
             <div ref={paperRef} className={focusExiting ? "paper focus-content-out" : "paper"}>{children}</div>

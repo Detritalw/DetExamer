@@ -6,8 +6,9 @@ import type { AppConfig } from "./config.js";
 import type { DB } from "./db.js";
 import { requireUser } from "./auth.js";
 import type { AgentManager } from "./agent.js";
-import { createPaperFromUpload, runPaperParse, safeParse, serializeQuestionForClient, type PaperRow, type QuestionRow } from "./import.js";
+import { createPaperFromUpload, replanPaperTimes, runPaperParse, safeParse, serializeQuestionForClient, type PaperRow, type QuestionRow } from "./import.js";
 import { getParseQueue } from "./parse-queue.js";
+import { MAX_ZIP_UPLOAD_BYTES, expandZipToImportInputs, isZipFilename } from "./zip-import.js";
 import { ROLE_LABELS, type PaperRole } from "./import-utils.js";
 
 interface Ctx {
@@ -32,7 +33,7 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
     const rows = db
       .prepare(
         `SELECT p.*, (SELECT COUNT(*) FROM questions q WHERE q.paper_id = p.id) AS question_count
-         FROM papers p WHERE p.user_id = ? ORDER BY p.created_at DESC`,
+         FROM papers p WHERE p.user_id = ? AND COALESCE(p.hide_in_library, 0) = 0 ORDER BY p.created_at DESC`,
       )
       .all(u.id) as Array<PaperRow & { question_count: number }>;
     const attemptsStmt = db.prepare(
@@ -80,6 +81,10 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
           pageCount: p.page_count,
           parseStatus: p.parse_status,
           parseError: p.parse_error,
+          parseActivity: p.parse_activity ?? null,
+          examDurationMin: p.exam_duration_min ?? null,
+          examDurationSource: p.exam_duration_source ?? null,
+          timePlanNote: p.time_plan_note ?? null,
           parseReport: p.parse_report_json ? safeParse(p.parse_report_json, null) : null,
           questionCount: p.question_count,
           attemptsCount: (attemptsStmt.get(p.id, u.id) as { n: number }).n,
@@ -97,14 +102,26 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post("/api/papers", async (req, reply) => {
     const u = user(req);
     if (!u) return reply.code(401).send({ error: "login required" });
-    const body = (req.body ?? {}) as { title?: string; subject?: string };
+    const body = (req.body ?? {}) as { title?: string; subject?: string; examDurationMin?: number };
     const title = (body.title || "").trim() || "未命名试卷";
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
+    const examDurationMin = typeof body.examDurationMin === "number" && body.examDurationMin >= 10 && body.examDurationMin <= 600
+      ? Math.round(body.examDurationMin)
+      : null;
     db.prepare(
-      `INSERT INTO papers (id, user_id, title, subject, status, parse_status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'draft', 'ready', ?, ?)`,
-    ).run(id, u.id, title.slice(0, 200), body.subject?.trim() || null, now, now);
+      `INSERT INTO papers (id, user_id, title, subject, status, parse_status, exam_duration_min, exam_duration_source, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'draft', 'ready', ?, ?, ?, ?)`,
+    ).run(
+      id,
+      u.id,
+      title.slice(0, 200),
+      body.subject?.trim() || null,
+      examDurationMin,
+      examDurationMin != null ? "user" : null,
+      now,
+      now,
+    );
     return { paper: { id, title: title.slice(0, 200) } };
   });
 
@@ -113,17 +130,34 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (!u) return reply.code(401).send({ error: "login required" });
     if (!req.isMultipart()) return reply.code(400).send({ error: "请使用 multipart/form-data 上传" });
     const inputs: Array<{ name: string; mime: string; buffer: Buffer }> = [];
+    const skippedNotices: string[] = [];
     const parts = req.parts();
     for await (const part of parts) {
       if (part.type !== "file") continue;
       const buffer = await part.toBuffer();
       if (buffer.length === 0) continue;
+      if (isZipFilename(part.filename || "")) {
+        if (buffer.length > MAX_ZIP_UPLOAD_BYTES) {
+          return reply.code(413).send({ error: `ZIP 文件 ${part.filename} 超过 ${Math.round(MAX_ZIP_UPLOAD_BYTES / 1024 / 1024)}MB 限制` });
+        }
+        try {
+          const { inputs: inner, skipped } = await expandZipToImportInputs(buffer, part.filename, 50);
+          if (inputs.length + inner.length > 50) {
+            return reply.code(400).send({ error: "单个 ZIP 或本次上传合并后的文件数超过 50 个，请改用批次导入" });
+          }
+          inputs.push(...inner);
+          for (const s of skipped) skippedNotices.push(`${part.filename} · ${s}`);
+        } catch (e) {
+          return reply.code(400).send({ error: `${part.filename}：${e instanceof Error ? e.message : String(e)}` });
+        }
+        continue;
+      }
       if (buffer.length > 20 * 1024 * 1024) {
         return reply.code(413).send({ error: `文件 ${part.filename} 超过 20MB 限制` });
       }
       inputs.push({ name: part.filename, mime: part.mimetype, buffer });
     }
-    if (inputs.length === 0) return reply.code(400).send({ error: "没有收到文件" });
+    if (inputs.length === 0) return reply.code(400).send({ error: skippedNotices[0] || "没有收到可导入的文件" });
     // Legacy endpoint: all files in one request form one paper, queued through the bounded parse queue.
     const paper = createPaperFromUpload(db, config, u.id, inputs);
     const queue = getParseQueue();
@@ -144,7 +178,7 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (queue?.isPaperBusy(id) || paper.parse_status === "extracting" || paper.parse_status === "parsing") {
       return reply.code(409).send({ error: "正在排队或解析中" });
     }
-    db.prepare("UPDATE papers SET parse_status = 'uploaded', parse_error = NULL, updated_at = ? WHERE id = ?").run(
+    db.prepare("UPDATE papers SET parse_status = 'uploaded', parse_error = NULL, parse_activity = '排队等待 Blora 解析…', updated_at = ? WHERE id = ?").run(
       new Date().toISOString(),
       id,
     );
@@ -175,6 +209,10 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
         pageCount: paper.page_count,
         parseStatus: paper.parse_status,
         parseError: paper.parse_error,
+        parseActivity: paper.parse_activity ?? null,
+        examDurationMin: paper.exam_duration_min ?? null,
+        examDurationSource: paper.exam_duration_source ?? null,
+        timePlanNote: paper.time_plan_note ?? null,
         parseReport: paper.parse_report_json ? safeParse(paper.parse_report_json, null) : null,
         pendingQuestion: agents.getPendingQuestion(u.id, paper.id),
         createdAt: paper.created_at,
@@ -206,7 +244,12 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
       | PaperRow
       | undefined;
     if (!paper) return reply.code(404).send({ error: "试卷不存在" });
-    const body = (req.body ?? {}) as { title?: string; subject?: string | null; status?: string };
+    const body = (req.body ?? {}) as {
+      title?: string;
+      subject?: string | null;
+      status?: string;
+      examDurationMin?: number | null;
+    };
     const next = {
       title: typeof body.title === "string" && body.title.trim() ? body.title.trim() : paper.title,
       subject: body.subject === undefined ? paper.subject : body.subject?.trim() || null,
@@ -216,14 +259,95 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
       const count = (db.prepare("SELECT COUNT(*) AS n FROM questions WHERE paper_id = ?").get(id) as { n: number }).n;
       if (count === 0) return reply.code(400).send({ error: "试卷还没有题目，无法发布" });
     }
-    db.prepare("UPDATE papers SET title = ?, subject = ?, status = ?, updated_at = ? WHERE id = ?").run(
-      next.title,
-      next.subject,
-      next.status,
-      new Date().toISOString(),
-      id,
-    );
-    return { ok: true, paper: next };
+    const durationChanged = "examDurationMin" in body;
+    let examDurationMin = paper.exam_duration_min ?? null;
+    let examDurationSource = paper.exam_duration_source ?? null;
+    if (durationChanged) {
+      if (body.examDurationMin == null) {
+        examDurationMin = null;
+        examDurationSource = null;
+      } else if (typeof body.examDurationMin === "number" && Number.isFinite(body.examDurationMin)) {
+        const rounded = Math.round(body.examDurationMin);
+        if (rounded < 10 || rounded > 600) return reply.code(400).send({ error: "考试时长需在 10–600 分钟之间" });
+        examDurationMin = rounded;
+        examDurationSource = "user";
+      } else {
+        return reply.code(400).send({ error: "考试时长格式不正确" });
+      }
+    }
+    const now = new Date().toISOString();
+    db.prepare(
+      "UPDATE papers SET title = ?, subject = ?, status = ?, exam_duration_min = ?, exam_duration_source = ?, updated_at = ? WHERE id = ?",
+    ).run(next.title, next.subject, next.status, examDurationMin, examDurationSource, now, id);
+    let timePlanNote = paper.time_plan_note ?? null;
+    if (durationChanged) {
+      // Redistribute per-question times immediately so the strict total stays in sync.
+      try {
+        const plan = await replanPaperTimes(db, config, agentRun, id, { examDurationMin });
+        examDurationMin = plan.examDurationMin;
+        examDurationSource = plan.source;
+        timePlanNote = plan.note;
+      } catch (e) {
+        return reply.code(400).send({ error: e instanceof Error ? e.message : "时间规划失败" });
+      }
+    }
+    return {
+      ok: true,
+      paper: {
+        ...next,
+        examDurationMin,
+        examDurationSource,
+        timePlanNote,
+        updatedAt: now,
+      },
+    };
+  });
+
+  app.post("/api/papers/:id/plan-time", async (req, reply) => {
+    const u = user(req);
+    if (!u) return reply.code(401).send({ error: "login required" });
+    const { id } = req.params as { id: string };
+    const paper = db.prepare("SELECT * FROM papers WHERE id = ? AND user_id = ?").get(id, u.id) as
+      | PaperRow
+      | undefined;
+    if (!paper) return reply.code(404).send({ error: "试卷不存在" });
+    const body = (req.body ?? {}) as { examDurationMin?: number | null };
+    const options: { examDurationMin?: number | null } = {};
+    if ("examDurationMin" in body) {
+      if (body.examDurationMin == null) options.examDurationMin = null;
+      else if (typeof body.examDurationMin === "number" && Number.isFinite(body.examDurationMin)) {
+        const rounded = Math.round(body.examDurationMin);
+        if (rounded < 10 || rounded > 600) return reply.code(400).send({ error: "考试时长需在 10–600 分钟之间" });
+        options.examDurationMin = rounded;
+      } else {
+        return reply.code(400).send({ error: "考试时长格式不正确" });
+      }
+    }
+    try {
+      const plan = await replanPaperTimes(db, config, agentRun, id, options);
+      const questions = db
+        .prepare("SELECT * FROM questions WHERE paper_id = ? ORDER BY sort_order")
+        .all(id) as QuestionRow[];
+      const updated = db.prepare("SELECT * FROM papers WHERE id = ?").get(id) as PaperRow;
+      return {
+        ok: true,
+        examDurationMin: plan.examDurationMin,
+        examDurationSource: plan.source,
+        timePlanNote: plan.note,
+        paper: {
+          id: updated.id,
+          title: updated.title,
+          subject: updated.subject,
+          status: updated.status,
+          examDurationMin: updated.exam_duration_min ?? null,
+          examDurationSource: updated.exam_duration_source ?? null,
+          timePlanNote: updated.time_plan_note ?? null,
+        },
+        questions: questions.map(serializeQuestionForClient),
+      };
+    } catch (e) {
+      return reply.code(400).send({ error: e instanceof Error ? e.message : "时间规划失败" });
+    }
   });
 
   app.delete("/api/papers/:id", async (req, reply) => {
@@ -313,11 +437,15 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
       knowledge_points_json: pick("knowledgePoints", q.knowledge_points_json, (v) => JSON.stringify(v ?? [])),
       difficulty: pick("difficulty", q.difficulty, (v) => (typeof v === "number" ? v : null)),
       score: pick("score", q.score, (v) => (typeof v === "number" ? v : null)),
+      suggested_time_sec: pick("suggestedTimeSec", q.suggested_time_sec ?? null, (v) =>
+        typeof v === "number" && v > 0 ? Math.round(v) : null,
+      ),
       answer_status: pick("answerStatus", q.answer_status, (v) => (typeof v === "string" ? v : q.answer_status)),
+      student_answer: pick("studentAnswer", q.student_answer ?? null, (v) => (v == null ? null : String(v).trim() || null)),
     };
     const now = new Date().toISOString();
     db.prepare(
-      `UPDATE questions SET number = ?, type = ?, stem = ?, material = ?, material_group = ?, options_json = ?, answer_json = ?, explanation = ?, knowledge_points_json = ?, difficulty = ?, score = ?, answer_status = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE questions SET number = ?, type = ?, stem = ?, material = ?, material_group = ?, options_json = ?, answer_json = ?, explanation = ?, knowledge_points_json = ?, difficulty = ?, score = ?, suggested_time_sec = ?, answer_status = ?, student_answer = ?, updated_at = ? WHERE id = ?`,
     ).run(
       next.number,
       next.type,
@@ -330,7 +458,9 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
       next.knowledge_points_json,
       next.difficulty,
       next.score,
+      next.suggested_time_sec,
       next.answer_status,
+      next.student_answer,
       now,
       id,
     );
@@ -357,8 +487,8 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
     const qid = crypto.randomUUID();
     const now = new Date().toISOString();
     db.prepare(
-      `INSERT INTO questions (id, paper_id, user_id, sort_order, number, type, stem, material, material_group, options_json, answer_json, explanation, knowledge_points_json, difficulty, score, confidence, answer_status, anchors_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '[]', ?, ?)`,
+      `INSERT INTO questions (id, paper_id, user_id, sort_order, number, type, stem, material, material_group, options_json, answer_json, explanation, knowledge_points_json, difficulty, score, suggested_time_sec, confidence, answer_status, anchors_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '[]', ?, ?)`,
     ).run(
       qid,
       id,
@@ -375,6 +505,7 @@ export function registerPaperRoutes(app: FastifyInstance, ctx: Ctx): void {
       JSON.stringify(body.knowledgePoints ?? []),
       typeof body.difficulty === "number" ? body.difficulty : null,
       typeof body.score === "number" ? body.score : null,
+      typeof body.suggestedTimeSec === "number" && body.suggestedTimeSec > 0 ? Math.round(body.suggestedTimeSec) : null,
       typeof body.answerStatus === "string" ? body.answerStatus : "uncertain",
       now,
       now,

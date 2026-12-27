@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { IconClose, IconUndo } from "../../icons";
-import type { SessionResponse } from "./types";
+import { IconClock, IconClose, IconUndo } from "../../icons";
+import { formatDurationText, formatElapsed, formatShortDuration, type SessionResponse } from "./types";
 
 function cellState(r: SessionResponse | undefined, current: boolean): { cls: string; label: string } {
   if (!r) return { cls: current ? "current" : "", label: "未作答" };
@@ -13,6 +13,11 @@ function cellState(r: SessionResponse | undefined, current: boolean): { cls: str
 
 export function AnswerSheet({
   questionIds,
+  questions,
+  qElapsed,
+  examDurationMin,
+  examDurationSec,
+  elapsedSec,
   index,
   responses,
   examMode,
@@ -24,6 +29,11 @@ export function AnswerSheet({
   toggleRef,
 }: {
   questionIds: string[];
+  questions?: Array<{ id: string; suggestedTimeSec?: number | null }>;
+  qElapsed?: Record<string, number>;
+  examDurationMin?: number | null;
+  examDurationSec?: number | null;
+  elapsedSec?: number;
   index: number;
   responses: Record<string, SessionResponse>;
   examMode: boolean;
@@ -66,22 +76,61 @@ export function AnswerSheet({
   const correctCount = entries.filter((r) => r.isCorrect === 1).length;
   const wrongCount = entries.filter((r) => r.isCorrect === 0).length;
 
+  const suggestedById = new Map((questions ?? []).map((q) => [q.id, q.suggestedTimeSec ?? null]));
+  const hasSuggested = Array.from(suggestedById.values()).some((v) => typeof v === "number" && v > 0);
+  const hasAnyTimeInfo = hasSuggested || (examDurationSec != null && examDurationSec > 0);
+  const examTotal = examDurationSec ?? null;
+  const remaining = examTotal != null && elapsedSec != null ? examTotal - elapsedSec : null;
+
   return (
     <div className="answer-sheet-pop glass" ref={panelRef}>
       <div className="row between" style={{ marginBottom: 12 }}>
         <strong style={{ fontSize: 15 }}>答题卡</strong>
         <button className="icon-btn" style={{ width: 28, height: 28 }} onClick={onClose} aria-label="关闭答题卡"><IconClose width={14} height={14} /></button>
       </div>
+
+      {examTotal != null && remaining != null && (
+        <div className="sheet-time-summary">
+          <div className="row between small">
+            <span className="muted"><IconClock width={13} height={13} />考试时长</span>
+            <strong>{examDurationMin ?? Math.round(examTotal / 60)} 分钟</strong>
+          </div>
+          <div className="row between small">
+            <span className="muted">已用 / 剩余</span>
+            <strong className={remaining < 0 ? "err-text" : ""}>
+              {formatElapsed(elapsedSec ?? 0)} / {remaining < 0 ? `超时 ${formatElapsed(-remaining)}` : formatElapsed(remaining)}
+            </strong>
+          </div>
+        </div>
+      )}
+
       <div className="sheet-grid">
         {questionIds.map((qid, i) => {
           const st = cellState(responses[qid], i === index);
+          const suggested = suggestedById.get(qid) ?? null;
+          const spent = qElapsed?.[qid] ?? null;
+          const over = suggested != null && spent != null && spent > suggested;
+          const tipParts = [`第 ${i + 1} 题`, st.label];
+          if (suggested != null) tipParts.push(`建议用时 ${formatDurationText(suggested)}`);
+          if (spent != null) tipParts.push(`本题已用 ${formatElapsed(spent)}`);
           return (
-            <button key={qid} className={`sheet-cell ${st.cls}`} onClick={() => { onJump(i); onClose(); }} title={st.label}>
-              {i + 1}
+            <button
+              key={qid}
+              className={`sheet-cell${suggested != null ? " with-time" : ""} ${st.cls}${over && !finished ? " over-time" : ""}`}
+              onClick={() => { onJump(i); onClose(); }}
+              title={tipParts.join(" · ")}
+            >
+              <span>{i + 1}</span>
+              {suggested != null && <span className="sheet-cell-time">{formatShortDuration(suggested)}</span>}
             </button>
           );
         })}
       </div>
+      {hasAnyTimeInfo && (
+        <div className="small muted" style={{ marginTop: 8, fontSize: 11.5 }}>
+          {hasSuggested ? "格内小字为该题建议用时（悬停查看详情）" : "悬停题号可查看用时详情"}
+        </div>
+      )}
       <div className="sheet-legend small muted">
         {examMode && !finished ? (
           <>

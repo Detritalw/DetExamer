@@ -7,7 +7,7 @@ import type { AppConfig } from "./config.js";
 import { extractFile } from "./extract.js";
 import { getAgentSettings } from "./agent-settings.js";
 import { createNotification } from "./notifications.js";
-import type { AgentRunFn } from "./import.js";
+import { extractJsonFields, extractJsonFromText, type AgentRunFn } from "./import.js";
 import { refreshBatchStatus, type ParseQueue } from "./parse-queue.js";
 import {
   IMPORT_PLAN_SCHEMA,
@@ -47,6 +47,7 @@ export interface ImportGroupRow {
   temp_key: string;
   title: string;
   subject: string | null;
+  exam_duration_min?: number | null;
   confidence: number;
   reason: string | null;
   warnings_json: string;
@@ -165,7 +166,6 @@ export async function saveUploadedFileToBatch(
   const ext = rawExt || ".bin";
   const mime = guessMime(name, part.mimetype);
   const tmpPath = path.join(batchDir, `${fileId}.uploading`);
-  const finalPath = path.join(batchDir, `${fileId}${ext}`);
 
   const hash = crypto.createHash("sha256");
   const out = fs.createWriteStream(tmpPath, { flags: "wx" });
@@ -193,9 +193,45 @@ export async function saveUploadedFileToBatch(
     return { file: null, error: `${name}：${msg}` };
   }
 
-  const now = new Date().toISOString();
   const sha256 = hash.digest("hex");
+  return finishStagedUpload(db, stagingDirFor(config, batch.id), batch, {
+    fileId,
+    tmpPath,
+    relPath,
+    ext,
+    mime,
+    bytes,
+    sha256,
+  });
+}
 
+type SaveResult = { file: ImportFileRow; error: null } | { file: null; error: string };
+
+/** Shared persistence + dedup + quota logic for both streamed uploads and ZIP-extracted files. */
+function finishStagedUpload(
+  db: DB,
+  batchDir: string,
+  batch: ImportBatchRow,
+  info: {
+    fileId: string;
+    tmpPath: string;
+    relPath: string;
+    ext: string;
+    mime: string;
+    bytes: number;
+    sha256: string;
+  },
+): SaveResult {
+  const { fileId, tmpPath, relPath, ext, mime, bytes, sha256 } = info;
+  const name = path.basename(relPath) || relPath || "file";
+  const finalPath = path.join(batchDir, `${fileId}${ext}`);
+  const countRow = db.prepare("SELECT COUNT(*) AS n FROM import_files WHERE batch_id = ?").get(batch.id) as { n: number };
+  if (countRow.n >= MAX_BATCH_FILES) {
+    fs.rmSync(tmpPath, { force: true });
+    return { file: null, error: `${name}：单批最多导入 ${MAX_BATCH_FILES} 个文件，超出部分已跳过` };
+  }
+
+  const now = new Date().toISOString();
   const insertRow = (values: {
     storedPath: string;
     status: string;
@@ -296,6 +332,40 @@ export async function saveUploadedFileToBatch(
   }
 
   return { file: insertRow({ storedPath: finalPath, status: "ready", error: null, excluded: 0, role }), error: null };
+}
+
+/** Persist an in-memory file (e.g. extracted from a ZIP archive) into an import batch. */
+export async function saveBufferToBatch(
+  db: DB,
+  config: AppConfig,
+  batch: ImportBatchRow,
+  input: { relPath: string; mime?: string; buffer: Buffer },
+): Promise<SaveResult> {
+  const batchDir = stagingDirFor(config, batch.id);
+  fs.mkdirSync(batchDir, { recursive: true });
+  const fileId = crypto.randomUUID();
+  const relPath = sanitizeRelPath(input.relPath, path.basename(input.relPath) || "file");
+  const name = path.basename(relPath) || "file";
+  const rawExt = path.extname(name).slice(0, 12).toLowerCase();
+  const ext = rawExt || ".bin";
+  const mime = guessMime(name, input.mime || "");
+  const tmpPath = path.join(batchDir, `${fileId}.uploading`);
+  try {
+    fs.writeFileSync(tmpPath, input.buffer, { flag: "wx" });
+  } catch (err) {
+    fs.rmSync(tmpPath, { force: true });
+    return { file: null, error: `${name}：写入暂存失败（${err instanceof Error ? err.message : String(err)}）` };
+  }
+  const sha256 = crypto.createHash("sha256").update(input.buffer).digest("hex");
+  return finishStagedUpload(db, batchDir, batch, {
+    fileId,
+    tmpPath,
+    relPath,
+    ext,
+    mime,
+    bytes: input.buffer.length,
+    sha256,
+  });
 }
 
 function touchBatchUploading(db: DB, batchId: string): void {
@@ -468,9 +538,16 @@ export interface PlanGroupInput {
   key?: string;
   title?: string;
   subject?: string | null;
+  examDurationMin?: number | null;
   confidence?: number;
   reason?: string | null;
   files: PlanFileInput[];
+}
+
+function normalizeGroupDurationMin(v: unknown): number | null {
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  const rounded = Math.round(v);
+  return rounded >= 10 && rounded <= 600 ? rounded : null;
 }
 
 /**
@@ -521,17 +598,23 @@ export function applyPlanEdits(
       const title = (d.title || prior?.title || "").trim().slice(0, 200) ||
         deriveGroupTitle(nonExcluded.map((c) => ({ name: c.row.name, relPath: c.row.rel_path, role: c.role })));
       const subject = d.subject !== undefined ? (d.subject?.trim() || null) : prior ? prior.subject : deriveSubjectFromText(nonExcluded.map((c) => c.row));
+      const examDurationMin =
+        d.examDurationMin !== undefined
+          ? normalizeGroupDurationMin(d.examDurationMin)
+          : prior
+            ? prior.exam_duration_min ?? null
+            : null;
       const confidence = typeof d.confidence === "number" ? Math.min(1, Math.max(0, d.confidence)) : prior?.confidence ?? 0.9;
 
       if (prior) {
         db.prepare(
-          `UPDATE import_groups SET title = ?, subject = ?, confidence = ?, reason = COALESCE(?, reason), source = 'user', sort_order = ?, updated_at = ? WHERE id = ?`,
-        ).run(title, subject, confidence, d.reason ?? null, idx, now, prior.id);
+          `UPDATE import_groups SET title = ?, subject = ?, exam_duration_min = ?, confidence = ?, reason = COALESCE(?, reason), source = 'user', sort_order = ?, updated_at = ? WHERE id = ?`,
+        ).run(title, subject, examDurationMin, confidence, d.reason ?? null, idx, now, prior.id);
       } else {
         db.prepare(
-          `INSERT INTO import_groups (id, batch_id, user_id, temp_key, title, subject, confidence, reason, warnings_json, source, confirmed, status, sort_order, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', 'user', 0, 'pending', ?, ?, ?)`,
-        ).run(groupId, batchId, userId, d.key || `user-${idx}-${groupId.slice(0, 8)}`, title, subject, confidence, d.reason || "用户手动调整分组", idx, now, now);
+          `INSERT INTO import_groups (id, batch_id, user_id, temp_key, title, subject, exam_duration_min, confidence, reason, warnings_json, source, confirmed, status, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 'user', 0, 'pending', ?, ?, ?)`,
+        ).run(groupId, batchId, userId, d.key || `user-${idx}-${groupId.slice(0, 8)}`, title, subject, examDurationMin, confidence, d.reason || "用户手动调整分组", idx, now, now);
       }
 
       cleanedItems.forEach((c, i) => {
@@ -631,9 +714,10 @@ export function confirmBatchGroups(
           files.find((f) => f.role === "question") ||
           files.find((f) => isQuestionRole(f.role)) ||
           files[0];
+        const groupDurationMin = normalizeGroupDurationMin(group.exam_duration_min);
         db.prepare(
-          `INSERT INTO papers (id, user_id, title, subject, status, source_name, source_mime, source_sha256, source_file_id, page_count, parse_status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, 'uploaded', ?, ?)`,
+          `INSERT INTO papers (id, user_id, title, subject, status, source_name, source_mime, source_sha256, source_file_id, page_count, exam_duration_min, exam_duration_source, parse_status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, 'uploaded', ?, ?)`,
         ).run(
           paperId,
           group.user_id,
@@ -644,6 +728,8 @@ export function confirmBatchGroups(
           combinedHash.digest("hex"),
           createdFileIds[0],
           pageCount || null,
+          groupDurationMin,
+          groupDurationMin != null ? "user" : null,
           now,
           now,
         );
@@ -673,6 +759,149 @@ export function confirmBatchGroups(
   return result;
 }
 
+interface GroupingPlanCandidate {
+  groups: unknown[];
+  unassignedFileIds: string[];
+}
+
+/** Robustly coerce model structured output or free text into a grouping plan. */
+export function coerceGroupingPlan(value: unknown): GroupingPlanCandidate | null {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (!s) return null;
+    try {
+      return coerceGroupingPlan(JSON.parse(s));
+    } catch {
+      const extracted = extractJsonFromText(s);
+      return extracted !== value ? coerceGroupingPlan(extracted) : null;
+    }
+  }
+  if (Array.isArray(value)) return { groups: value, unassignedFileIds: [] };
+  if (typeof value !== "object") return null;
+  const obj = value as Record<string, unknown>;
+  if (Array.isArray(obj.groups)) {
+    return {
+      groups: obj.groups,
+      unassignedFileIds: Array.isArray(obj.unassignedFileIds)
+        ? obj.unassignedFileIds.map(String)
+        : Array.isArray(obj.unassigned)
+          ? obj.unassigned.map(String)
+          : [],
+    };
+  }
+  for (const key of ["data", "result", "plan", "output", "grouping"]) {
+    if (obj[key] && typeof obj[key] === "object") {
+      const inner = coerceGroupingPlan(obj[key]);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+function parseGroupingModelResult(r: { structured?: unknown; text?: string; streamedText?: string }): GroupingPlanCandidate | null {
+  const direct = coerceGroupingPlan(r.structured);
+  if (direct) return direct;
+  for (const txt of [r.text, r.streamedText]) {
+    if (!txt) continue;
+    const fromText = coerceGroupingPlan(txt);
+    if (fromText) return fromText;
+  }
+  // Last resort: salvage balanced "groups" / "unassignedFileIds" arrays from truncated JSON text.
+  const combined = [r.text, r.streamedText].filter(Boolean).join("\n");
+  if (combined) {
+    const fields = extractJsonFields(combined, ["groups", "unassignedFileIds"]);
+    if (Array.isArray(fields.groups)) {
+      return {
+        groups: fields.groups,
+        unassignedFileIds: Array.isArray(fields.unassignedFileIds) ? fields.unassignedFileIds.map(String) : [],
+      };
+    }
+  }
+  return null;
+}
+
+function buildAssessPrompt(
+  summaries: Array<Record<string, unknown>>,
+  ci: number,
+  totalChunks: number,
+  feedback?: { error: string; rawPreview: string },
+): string {
+  const feedbackBlock = feedback
+    ? `
+【重要：上一次输出未通过结构校验，本次必须修正】
+上次失败原因：${feedback.error.slice(0, 500)}
+上次输出原文预览：
+${feedback.rawPreview.slice(0, 4000)}
+
+请对照上面的错误，重新输出一份完整闭合的合法 JSON，特别注意顶层必须有 groups、unassignedFileIds、warnings 三个数组，files 内每个元素必须是包含 fileId 与 role 的对象。
+`
+    : "";
+
+  // NOTE: keep "输入文件清单（含相对路径与正文样本）：\n" + JSON as the final block.
+  // Tests and parsers slice from this marker to read the JSON file list.
+  return `你是一名严谨的试卷文件分组专家。请把一批上传的文件划分为若干套试卷，并判断每个文件的角色（第 ${ci + 1}/${totalChunks} 部分）。同一批次可能包含多套试卷，每套试卷通常由 1 个题目文件和 0~多个答案/解析文件组成，也可能拆成多个分卷或扫描页文件。
+
+【输出格式硬性要求（最高优先级）】
+1. 只输出一个可被 JSON.parse 直接解析的 JSON 对象：严禁 Markdown 代码围栏（如 \`\`\`json）、严禁前言后语、严禁任何解释性文字、严禁调用任何工具。
+2. 顶层必须且只包含三个字段：groups（数组）、unassignedFileIds（字符串数组）、warnings（字符串数组）。三个字段都必须存在，没有内容时填 []。严禁包裹在 data / result / plan 等其它外层字段中。
+3. groups 数组的每个元素必须包含全部字段，缺一不可，也不要多写字段：
+   - key: 字符串（简短唯一标识，如 "g1"）
+   - title: 字符串（试卷正式名称）
+   - subject: 字符串或 null
+   - confidence: 0~1 的数字
+   - reason: 简短中文字符串（不超过 20 字，不要冗长解释，避免输出过长被截断）
+   - files: 非空数组，每项必须是对象 {"fileId":"原样fileId","role":"question","confidence":0.95}
+4. 严禁把 files 写成字符串数组（必须是含 fileId、role、confidence 的对象）；fileId 字段名固定为 fileId（不是 id）。role 只能是 question / answer / explanation / mixed / unknown 之一。
+5. 每个输入的 fileId 必须且只能出现一次（在某个组的 files 里，或在 unassignedFileIds 里），必须原样复制，绝不编造。
+6. 输出必须是完整闭合的合法 JSON，务必把最后的 ] 和 } 写全。宁可将 reason 写短，也不能让 JSON 被截断。
+
+【正确输出示例（紧凑结构参考）】
+{"groups":[{"key":"g1","title":"2025届高三一模数学试卷","subject":"数学","confidence":0.95,"reason":"目录题名科目一致","files":[{"fileId":"file_001","role":"question","confidence":0.98},{"fileId":"file_002","role":"answer","confidence":0.95}]}],"unassignedFileIds":["file_099"],"warnings":[]}
+
+【分组规则】
+1. 不要把不同考试（不同年份、不同科目、不同考次、不同套卷如 A/B 卷）合并成一组；同一试卷的上下册/分卷若标题或题号范围表明是一套可放同组。
+2. 角色判断：question（纯题目卷/学生版）、answer（纯答案速查/评分标准）、explanation（答案+解析详解）、mixed（题答混排/教师版）、unknown（无法判断）。
+3. 「学生版 + 教师版」放同一组（学生版 question，教师版 mixed），不要拆成两套。答案/解析文件只能放进含题目文件的组；实在找不到对应题目的文件放入 unassignedFileIds，绝不硬配。
+4. title 提炼试卷正式名称（优先取试卷标题或文件名主体，如“2025届高三一模数学试卷”），不要叫“答案解析”“IMG_001”；subject 填科目（不确定填 null）。
+5. confidence 为 0~1 的分组把握：目录/命名/正文标题明确互相对应的给 0.85~0.98，不确定的给 0.4~0.7。
+${feedbackBlock}
+输入文件清单（含相对路径与正文样本）：
+${JSON.stringify(summaries, null, 1)}`;
+}
+
+function formatFullAssessError(opts: {
+  batchId: string;
+  model: string;
+  chunkInfo: string;
+  reason: string;
+  finishReason?: string;
+  rawOutput?: string;
+  structuredRaw?: unknown;
+  stack?: string;
+}): string {
+  const lines = [
+    "AI 分组失败，当前已回退为按文件名与目录规则预分组（可点击「重试 AI 分组」重新尝试）。",
+    "",
+    `批次 ID：${opts.batchId}`,
+    `发生时间：${new Date().toISOString()}`,
+    `使用模型：${opts.model || "默认模型"}`,
+    `分块信息：${opts.chunkInfo}`,
+    `错误信息：${opts.reason}`,
+  ];
+  if (opts.finishReason !== undefined) lines.push(`finishReason：${opts.finishReason ?? "（未返回）"}`);
+  if (opts.structuredRaw !== undefined && opts.structuredRaw !== null) {
+    const s = typeof opts.structuredRaw === "string" ? opts.structuredRaw : JSON.stringify(opts.structuredRaw, null, 2);
+    lines.push("", "【structured 原始值】", s.length > 30_000 ? `${s.slice(0, 30_000)}\n…（过长已截断，共 ${s.length} 字符）` : s);
+  }
+  if (opts.rawOutput !== undefined) {
+    const r = opts.rawOutput;
+    lines.push("", "【模型原始文本输出（完整）】", r.length > 50_000 ? `${r.slice(0, 50_000)}\n…（过长已截断，共 ${r.length} 字符）` : r || "（空文本）");
+  }
+  if (opts.stack) lines.push("", "【调用堆栈】", opts.stack);
+  return lines.join("\n");
+}
+
 export async function assessBatch(
   db: DB,
   config: AppConfig,
@@ -691,7 +920,7 @@ export async function assessBatch(
   );
 
   let usedFallback = false;
-  let assessError: string | null = null;
+  const assessErrors: string[] = [];
   try {
     await enrichBatchFiles(db, config, batchId);
     const candidates = db
@@ -709,7 +938,9 @@ export async function assessBatch(
     }
 
     const settings = getAgentSettings(db);
-    const chunks = partitionCandidates(candidates, 100);
+    const assessNonce = crypto.randomBytes(4).toString("hex");
+    // Smaller chunks keep output JSON comfortably below model max_output_tokens.
+    const chunks = partitionCandidates(candidates, 60);
     const mergedPlan: Array<Parameters<typeof applyPlanGroupsToDb>[3][number]> = [];
 
     for (let ci = 0; ci < chunks.length; ci++) {
@@ -722,48 +953,26 @@ export async function assessBatch(
         sizeBytes: f.bytes,
         pages: f.page_count,
         guessedRole: f.role,
-        sample: (f.sample_text || "").slice(0, 700),
+        sample: (f.sample_text || "").slice(0, 550),
       }));
-      try {
-        const r = await agentRun(
-          batch.user_id,
-          `你在帮用户整理一批上传的试卷文件（第 ${ci + 1}/${chunks.length} 部分）。同一批次可能包含多套试卷，每套试卷通常由 1 个题目文件和 0~多个答案/解析文件组成，也可能拆成多个分卷或扫描页文件。
 
-请评估并输出分组方案，严格遵守：
-1. 不要把不同考试（不同年份、不同科目、不同考次、不同套卷如 A/B 卷）合并成一组；同一试卷的上下册/分卷若标题或题号范围表明是一套可放同组。
-2. 每个文件标记角色：question（纯题目卷/学生版）、answer（纯答案速查/评分标准）、explanation（答案+解析详解）、mixed（题答混排/教师版）、unknown（无法判断）。
-3. 「学生版 + 教师版」放同一组（学生版 question，教师版 mixed），不要拆成两套。答案/解析文件只能放进含题目文件的组；实在找不到对应题目的文件放入 unassignedFileIds，绝不硬配。
-4. title 提炼试卷正式名称（优先取试卷标题或文件名主体，如“2025届高三一模数学试卷”），不要叫“答案解析”“IMG_001”；subject 填科目（不确定填 null）。
-5. confidence 为 0~1 的分组把握：目录/命名/正文标题明确互相对应的给 0.85~0.98，不确定的给 0.4~0.7。
-6. 每个输入 fileId 必须且只能出现一次（在 groups 的某个 files 里，或在 unassignedFileIds 里），fileId 必须原样返回。
-
-输入文件清单（含相对路径与正文样本）：
-${JSON.stringify(summaries, null, 1)}`,
-          {
-            schema: IMPORT_PLAN_SCHEMA,
-            model: settings.textModel || undefined,
-            sessionKey: `import-assess:${batchId}:${ci}`,
-          },
-        );
-
-        const structured = (r.structured && typeof r.structured === "object" ? r.structured : null) as
-          | { groups?: unknown; unassignedFileIds?: unknown }
-          | null;
-        const rawGroups = Array.isArray(structured?.groups) ? structured.groups : null;
-        if (!rawGroups) throw new Error("分组结果不是有效结构");
-
+      const applyValidPlan = (plan: GroupingPlanCandidate): void => {
         const allowed = new Set(chunk.map((f) => f.id));
         const usedInChunk = new Set<string>();
-        for (const raw of rawGroups as Array<Record<string, unknown>>) {
-          const rawFiles = Array.isArray(raw.files) ? (raw.files as Array<Record<string, unknown>>) : [];
+        for (const item of plan.groups) {
+          const raw = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+          const rawFiles = Array.isArray(raw.files) ? raw.files : [];
           const files: Array<{ fileId: string; role: PaperRole; confidence: number | null }> = [];
-          for (const rf of rawFiles) {
-            const fid = String(rf.fileId ?? "");
+          for (const rf of rawFiles as unknown[]) {
+            // Accept either { fileId, role, confidence } objects or plain fileId strings.
+            const obj = rf && typeof rf === "object" ? (rf as Record<string, unknown>) : null;
+            const fid = obj ? String(obj.fileId ?? obj.id ?? obj.file_id ?? "") : String(rf ?? "");
             if (!allowed.has(fid) || usedInChunk.has(fid)) continue;
             usedInChunk.add(fid);
             const fileRow = chunk.find((f) => f.id === fid)!;
-            const role = isPaperRole(rf.role) ? rf.role : fileRow.role ?? heuristicRole(fileRow.rel_path);
-            files.push({ fileId: fid, role, confidence: typeof rf.confidence === "number" ? rf.confidence : null });
+            const rawRole = obj ? obj.role : undefined;
+            const role = isPaperRole(rawRole) ? rawRole : fileRow.role ?? heuristicRole(fileRow.rel_path);
+            files.push({ fileId: fid, role, confidence: obj && typeof obj.confidence === "number" ? obj.confidence : null });
           }
           if (files.length === 0) continue;
           mergedPlan.push({
@@ -778,15 +987,71 @@ ${JSON.stringify(summaries, null, 1)}`,
         }
         // Merge leftover unmentioned files into rule fallback groups rather than silently dropping them from grouping.
         const leftover = chunk.filter((f) => !usedInChunk.has(f.id));
-        const llmUnassigned = new Set(Array.isArray(structured?.unassignedFileIds) ? (structured.unassignedFileIds as unknown[]).map(String) : []);
+        const llmUnassigned = new Set(plan.unassignedFileIds);
         const forgotten = leftover.filter((f) => !llmUnassigned.has(f.id));
         if (forgotten.length > 0) {
           for (const g of heuristicFallbackPlan(forgotten)) mergedPlan.push({ ...g, confidence: Math.min(g.confidence, 0.55) });
         }
+      };
+
+      try {
+        // Fresh session per attempt/run: never inherit a previous broken/truncated transcript.
+        const r1 = await agentRun(batch.user_id, buildAssessPrompt(summaries, ci, chunks.length), {
+          schema: IMPORT_PLAN_SCHEMA,
+          model: settings.textModel || undefined,
+          sessionKey: `import-assess:${batchId}:${assessNonce}:${ci}`,
+        });
+        const plan1 = parseGroupingModelResult(r1);
+        if (plan1 && (plan1.groups.length > 0 || chunk.length === 0)) {
+          applyValidPlan(plan1);
+        } else {
+          // Automatic format-repair retry with specific feedback before falling back to rules.
+          const reason1 = plan1 ? "返回的 groups 数组为空，但输入文件列表非空" : "分组结果不是有效结构（未找到顶层 groups 数组）";
+          const r2 = await agentRun(
+            batch.user_id,
+            buildAssessPrompt(summaries, ci, chunks.length, {
+              error: reason1,
+              rawPreview: r1.text || r1.streamedText || JSON.stringify(r1.structured ?? null),
+            }),
+            {
+              schema: IMPORT_PLAN_SCHEMA,
+              model: settings.textModel || undefined,
+              sessionKey: `import-assess:${batchId}:${assessNonce}:${ci}:retry1`,
+            },
+          );
+          const plan2 = parseGroupingModelResult(r2);
+          if (plan2) {
+            applyValidPlan(plan2);
+          } else {
+            throw Object.assign(
+              new Error(`分组结果不是有效结构（首次输出无效，自动格式修复重试后仍无效）`),
+              {
+                assessDiag: {
+                  reasonExtra: `首次 finishReason=${r1.finishReason ?? "未知"}，重试 finishReason=${r2.finishReason ?? "未知"}`,
+                  finishReason: r2.finishReason,
+                  rawOutput: `--- 首次模型文本输出 ---\n${r1.text || r1.streamedText || "（空）"}\n\n--- 格式修复重试模型文本输出 ---\n${r2.text || r2.streamedText || "（空）"}`,
+                  structuredRaw: { attempt1Structured: r1.structured ?? null, attempt2Structured: r2.structured ?? null },
+                },
+              },
+            );
+          }
+        }
       } catch (err) {
         usedFallback = true;
-        const msg = err instanceof Error ? err.message : String(err);
-        assessError = `AI 分组暂不可用（${msg.slice(0, 120)}），本批已按文件名与目录规则预分组，请确认后导入`;
+        const e = err as Error & { assessDiag?: { reasonExtra?: string; finishReason?: string; rawOutput?: string; structuredRaw?: unknown } };
+        const msg = e instanceof Error ? e.message : String(err);
+        assessErrors.push(
+          formatFullAssessError({
+            batchId,
+            model: settings.textModel || "",
+            chunkInfo: `第 ${ci + 1}/${chunks.length} 部分（共 ${chunk.length} 个文件）`,
+            reason: e?.assessDiag?.reasonExtra ? `${msg}（${e.assessDiag.reasonExtra}）` : msg,
+            finishReason: e?.assessDiag?.finishReason,
+            rawOutput: e?.assessDiag?.rawOutput ?? (e?.assessDiag ? undefined : `（非格式错误导致的异常，无模型文本返回）`),
+            structuredRaw: e?.assessDiag?.structuredRaw,
+            stack: !e?.assessDiag && e?.stack ? e.stack : undefined,
+          }),
+        );
         // Preserve already assessed groups, fallback for this chunk only.
         const alreadyPlanned = new Set(mergedPlan.flatMap((g) => g.files.map((f) => f.fileId)));
         const rem = chunk.filter((f) => !alreadyPlanned.has(f.id));
@@ -795,6 +1060,7 @@ ${JSON.stringify(summaries, null, 1)}`,
     }
 
     applyPlanGroupsToDb(db, batchId, batch.user_id, mergedPlan);
+    const assessError = assessErrors.length > 0 ? assessErrors.join("\n\n────────────────────────\n\n") : null;
 
     db.prepare("UPDATE import_batches SET status = 'review', assess_error = ?, updated_at = ? WHERE id = ?").run(
       assessError,
@@ -830,7 +1096,13 @@ ${JSON.stringify(summaries, null, 1)}`,
       applyPlanGroupsToDb(db, batchId, batch.user_id, heuristicFallbackPlan(candidates));
     } catch {}
     db.prepare("UPDATE import_batches SET status = 'review', assess_error = ?, updated_at = ? WHERE id = ?").run(
-      `智能分组失败（${msg.slice(0, 120)}），已回退为规则预分组，请检查后手动确认导入`,
+      formatFullAssessError({
+        batchId,
+        model: (getAgentSettings(db).textModel || ""),
+        chunkInfo: "整批智能分组评估",
+        reason: msg,
+        stack: err instanceof Error ? err.stack : undefined,
+      }),
       new Date().toISOString(),
       batchId,
     );
@@ -902,8 +1174,18 @@ function serializeGroupWithFiles(db: DB, g: ImportGroupRow) {
   let paper: Record<string, unknown> | null = null;
   if (g.paper_id) {
     const p = db
-      .prepare("SELECT id, title, subject, parse_status, parse_error, parse_report_json FROM papers WHERE id = ?")
-      .get(g.paper_id) as { id: string; title: string; subject: string | null; parse_status: string; parse_error: string | null; parse_report_json: string | null } | undefined;
+      .prepare("SELECT id, title, subject, parse_status, parse_error, parse_activity, exam_duration_min, exam_duration_source, parse_report_json FROM papers WHERE id = ?")
+      .get(g.paper_id) as {
+        id: string;
+        title: string;
+        subject: string | null;
+        parse_status: string;
+        parse_error: string | null;
+        parse_activity?: string | null;
+        exam_duration_min?: number | null;
+        exam_duration_source?: string | null;
+        parse_report_json: string | null;
+      } | undefined;
     if (p) {
       const qc = (db.prepare("SELECT COUNT(*) AS n FROM questions WHERE paper_id = ?").get(p.id) as { n: number }).n;
       paper = {
@@ -912,6 +1194,9 @@ function serializeGroupWithFiles(db: DB, g: ImportGroupRow) {
         subject: p.subject,
         parseStatus: p.parse_status,
         parseError: p.parse_error,
+        parseActivity: p.parse_activity ?? null,
+        examDurationMin: p.exam_duration_min ?? null,
+        examDurationSource: p.exam_duration_source ?? null,
         questionCount: qc,
         report: p.parse_report_json ? safeJsonParse(p.parse_report_json, null) : null,
       };
@@ -922,6 +1207,7 @@ function serializeGroupWithFiles(db: DB, g: ImportGroupRow) {
     id: g.id,
     title: g.title,
     subject: g.subject,
+    examDurationMin: g.exam_duration_min ?? null,
     confidence: g.confidence,
     reason: g.reason,
     source: g.source,

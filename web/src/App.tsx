@@ -15,6 +15,8 @@ import { NotificationsPage } from "./pages/Notifications";
 import { SettingsPage } from "./pages/Settings";
 import { AgentPage } from "./pages/Agent";
 import { MorePage } from "./pages/More";
+import { EssaysPage, EssayCreatePage } from "./pages/Essays";
+import { EssayDetailPage } from "./pages/EssayDetail";
 import { ConfirmProvider } from "./components/ui";
 import { RouteTransition } from "./components/RouteTransition";
 import { BloraPageLoader } from "./components/BloraLoader";
@@ -92,6 +94,9 @@ export default function App() {
           <Route path="/library/:id" element={<PaperEditor />} />
           <Route path="/practice" element={<PracticePage />} />
           <Route path="/mistakes" element={<MistakesPage />} />
+          <Route path="/essays" element={<EssaysPage />} />
+          <Route path="/essays/new" element={<EssayCreatePage />} />
+          <Route path="/essays/:sessionId" element={<EssayDetailPage />} />
           <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/agent" element={<AgentPage />} />

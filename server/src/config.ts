@@ -17,8 +17,21 @@ export interface AppConfig {
   localGatewayKey: string;
   bloraWebPort: number;
   bloraWebProxyPort: number;
+  bloraWebProxyHost?: string;
   masterKey: Buffer;
   devProvider: { baseUrl: string; apiKey: string; model: string } | null;
+}
+
+/**
+ * Base URL at which local child processes (embedded Blora SDK, Blora Web) can
+ * reach this DetExam server. Must respect config.host: when HOST is a specific
+ * address (e.g. a Tailscale IP), 127.0.0.1 is NOT listening and refuses connects.
+ */
+export function localServerBaseUrl(config: Pick<AppConfig, "host" | "port">): string {
+  const rawHost = (config.host || "127.0.0.1").trim();
+  const host = rawHost === "0.0.0.0" || rawHost === "::" || rawHost === "[::]" ? "127.0.0.1" : rawHost;
+  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return `http://${urlHost}:${config.port}`;
 }
 
 function loadMasterKey(dataDir: string): Buffer {
@@ -49,7 +62,9 @@ export function loadConfig(): AppConfig {
 
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? "127.0.0.1";
-  const webDistCandidate = path.resolve(root, "web", "dist");
+  const webDistCandidate = process.env.DETEXAM_WEB_DIST
+    ? path.resolve(process.env.DETEXAM_WEB_DIST)
+    : path.resolve(root, "web", "dist");
   const devBase = process.env.DETEXAM_DEV_PROVIDER_BASE_URL;
   return {
     port,
@@ -68,6 +83,7 @@ export function loadConfig(): AppConfig {
     localGatewayKey: process.env.DETEXAM_GATEWAY_KEY ?? crypto.randomBytes(24).toString("base64url"),
     bloraWebPort: Number(process.env.DETEXAM_BLORA_WEB_PORT ?? 18787),
     bloraWebProxyPort: Number(process.env.DETEXAM_BLORA_WEB_PROXY_PORT ?? 18788),
+    bloraWebProxyHost: process.env.DETEXAM_BLORA_PROXY_HOST ?? "0.0.0.0",
     masterKey: loadMasterKey(dataDir),
     devProvider: devBase
       ? {

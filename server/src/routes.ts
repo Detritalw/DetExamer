@@ -622,6 +622,25 @@ export function registerRoutes(app: FastifyInstance, ctx: Ctx): void {
     return getAgentSettings(db);
   });
 
+  app.get("/api/settings/blora", async (req, reply) => {
+    const user = me(req);
+    if (!user) return reply.code(401).send({ error: "login required" });
+    return { bloraBin: config.bloraBin };
+  });
+
+  app.put("/api/settings/blora", async (req, reply) => {
+    const user = me(req);
+    if (!user) return reply.code(401).send({ error: "login required" });
+    const body = (req.body ?? {}) as { bloraBin?: string };
+    const bloraBin = String(body.bloraBin ?? "").trim() || process.env.BLORA_BIN || "blora";
+    if (bloraBin.length > 500) return reply.code(400).send({ error: "路径过长" });
+    setSetting(db, "blora_bin", bloraBin);
+    config.bloraBin = bloraBin;
+    bloraWeb?.stop();
+    await agents.closeAll().catch(() => {});
+    return { bloraBin: config.bloraBin };
+  });
+
   // ---------- AI test ----------
   app.get("/api/ai/status", async (req, reply) => {
     const user = me(req);

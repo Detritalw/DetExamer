@@ -56,7 +56,32 @@ export class IntelligentBloraAgent extends Agent {
       options: AgentOptions,
     ) => IntelligentBloraAgent;
     const agent = new Ctor(child, options);
-    await agent.initializeWithUi();
-    return agent;
+    // ChildProcess emits an unhandled "error" event on ENOENT unless a listener exists.
+    // Race initialization against spawn failure so a missing binary rejects cleanly
+    // instead of crashing the whole DetExam server.
+    let onSpawnError: ((err: Error) => void) | null = null;
+    const spawnError = new Promise<never>((_, reject) => {
+      onSpawnError = (err: Error) => reject(new Error(`无法启动 Blora 可执行文件（${binary}）：${err.message}`));
+      child.once("error", onSpawnError);
+    });
+    try {
+      await Promise.race([agent.initializeWithUi(), spawnError]);
+      child.removeListener("error", onSpawnError!);
+      child.on("error", () => {});
+      return agent;
+    } catch (err) {
+      child.removeListener("error", onSpawnError!);
+      child.on("error", () => {});
+      // Reject and clear pending SDK requests so their 310s timeout timers don't
+      // keep a half-initialized process alive (e.g. when the binary is missing).
+      const internal = agent as unknown as { pending?: Map<number, { reject?: (e: unknown) => void }>; closed?: boolean };
+      for (const entry of internal.pending?.values() ?? []) {
+        try { entry.reject?.(err); } catch { /* ignore */ }
+      }
+      internal.pending?.clear();
+      internal.closed = true;
+      try { child.kill("SIGKILL"); } catch { /* ignore */ }
+      throw err;
+    }
   }
 }

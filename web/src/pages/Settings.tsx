@@ -51,6 +51,45 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
 ];
 
 
+function BloraBinSetting() {
+  const [bloraBin, setBloraBin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tip, setTip] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<{ bloraBin: string }>("/api/settings/blora")
+      .then((r) => setBloraBin(r.bloraBin))
+      .catch(() => {});
+  }, []);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const r = await api<{ bloraBin: string }>("/api/settings/blora", {
+        method: "PUT",
+        body: JSON.stringify({ bloraBin }),
+      });
+      setBloraBin(r.bloraBin);
+      setTip("已保存，Blora 子进程将在下次启动时使用该路径。");
+    } catch (e) {
+      setTip(e instanceof Error ? e.message : "保存失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="field">
+      <label>Blora 可执行文件路径</label>
+      <div className="row" style={{ gap: 8 }}>
+        <input value={bloraBin} onChange={(e) => setBloraBin(e.target.value)} placeholder="blora" />
+        <button className="btn primary" disabled={busy} onClick={save}>保存</button>
+      </div>
+      {tip && <div className="small muted" style={{ marginTop: 6 }}>{tip}</div>}
+    </div>
+  );
+}
+
 function PerfModeSetting() {
   const [pref, setPref] = useState<PerfPreference>(() => getPerfPreference());
   const opts: { id: PerfPreference; label: string }[] = [
@@ -476,6 +515,7 @@ export function SettingsPage({ user, onRefresh, theme }: { user: User; onRefresh
           )}
 
           {tab === "advanced" && (
+            <>
             <section className="card">
               <h3>高级（OAuth 参数）</h3>
               <div className="stack" style={{ marginTop: 14 }}>
@@ -504,6 +544,12 @@ export function SettingsPage({ user, onRefresh, theme }: { user: User; onRefresh
                 </div>
               </div>
             </section>
+            <section className="card" style={{ marginTop: 16 }}>
+              <h3>Blora 引擎</h3>
+              <p className="small muted" style={{ margin: "6px 0 12px" }}>桌面版默认使用内置 Blora 可执行文件；如使用自定义编译版本，可在此填写绝对路径。</p>
+              <BloraBinSetting />
+            </section>
+            </>
           )}
         </div>
       </div>

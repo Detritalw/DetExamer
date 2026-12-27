@@ -13,6 +13,7 @@ interface HubPaper {
   subject: string | null;
   status: string;
   parseStatus: string;
+  examDurationMin?: number | null;
   updatedAt: string;
   questionCount: number;
   attemptsCount: number;
@@ -61,7 +62,6 @@ export function PracticeHub({ onBloraPractice: _unused }: { onBloraPractice?: ()
   const [paperMode, setPaperMode] = useState<"practice" | "exam">("practice");
   const [subject, setSubject] = useState("all");
   const [keyword, setKeyword] = useState("");
-  const [showDrafts, setShowDrafts] = useState(false);
   const [showAllActive, setShowAllActive] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -121,12 +121,11 @@ export function PracticeHub({ onBloraPractice: _unused }: { onBloraPractice?: ()
     const kw = keyword.trim().toLowerCase();
     return (hub?.papers ?? []).filter((p) => {
       if (p.questionCount === 0) return false;
-      if (!showDrafts && p.status !== "published") return false;
       if (subject !== "all" && p.subject !== subject) return false;
       if (kw && !`${p.title} ${p.subject ?? ""}`.toLowerCase().includes(kw)) return false;
       return true;
     });
-  }, [hub, showDrafts, subject, keyword]);
+  }, [hub, subject, keyword]);
 
   // Single clear recommendation for today.
   const hero = useMemo(() => {
@@ -293,10 +292,6 @@ export function PracticeHub({ onBloraPractice: _unused }: { onBloraPractice?: ()
                   style={{ height: 34, minWidth: 112 }}
                 />
               )}
-              <label className="small muted hub-draft-toggle">
-                <input type="checkbox" checked={showDrafts} onChange={(e) => setShowDrafts(e.target.checked)} />
-                含未发布
-              </label>
             </div>
           </div>
 
@@ -307,12 +302,10 @@ export function PracticeHub({ onBloraPractice: _unused }: { onBloraPractice?: ()
               {papers.map((p) => (
                 <div key={p.id} className="hub-paper-item">
                   <div className="hub-paper-info" onClick={() => !starting && startAndGo({ paperId: p.id, examMode: paperMode === "exam" })}>
-                    <div className="hub-paper-title">
-                      {p.title}
-                      {p.status !== "published" && <span className="pill">未发布</span>}
-                    </div>
+                    <div className="hub-paper-title">{p.title}</div>
                     <div className="hub-paper-meta">
                       {p.subject || "未分科"} · {p.questionCount} 题
+                      {p.examDurationMin != null ? ` · 限时 ${p.examDurationMin} 分钟` : ""}
                       {p.lastAccuracy != null ? ` · 最近正确率 ${p.lastAccuracy}%` : ""}
                       {p.attemptsCount > 0 && !p.lastAccuracy ? ` · 做过 ${p.attemptsCount} 次` : ""}
                     </div>
@@ -335,9 +328,11 @@ export function PracticeHub({ onBloraPractice: _unused }: { onBloraPractice?: ()
         </section>
       )}
 
-      <div className="hub-footer-link">
-        <button className="annot-link primary" onClick={() => navigate("/library")}>去试卷库</button>
-      </div>
+      {hub.papers.every((p) => p.questionCount === 0) && (
+        <div className="hub-footer-link">
+          <button className="btn" onClick={() => navigate("/library")}>去试卷库上传试卷</button>
+        </div>
+      )}
 
       {customOpen && (
         <CustomPracticeModal

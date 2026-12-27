@@ -1,8 +1,10 @@
 import { BloraPageLoader } from "../components/BloraLoader";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, formatTime } from "../api";
-import { IconArrowRight, IconCheck, IconNotebook, IconPen, IconPractice, IconUndo } from "../icons";
+import { IconArrowRight, IconCheck, IconEssay, IconNotebook, IconPen, IconPractice, IconUndo } from "../icons";
+import { QuestionFigures } from "../components/CroppedFigure";
+import { CaptureReview, PhotoCaptureLauncher, type CaptureSummary } from "../components/CaptureReview";
 import { BloraAvatar } from "../components/BloraAvatar";
 import { QuestionMaterial } from "../components/QuestionMaterial";
 
@@ -42,6 +44,13 @@ interface MistakeEntry {
   materialGroup?: string | null;
   options: unknown;
   answerStatus: string;
+  answer?: unknown;
+  studentAnswer?: string | null;
+  redNotes?: string[];
+  figures?: Array<{ label: string; bbox: number[]; sourceUrl: string }>;
+  paperOrigin?: string;
+  essaySessionId?: string | null;
+  essayReviewId?: string | null;
   knowledgePoints: string[];
   confidence: string | null;
   errorCause: string | null;
@@ -87,11 +96,6 @@ const TYPE_LABEL: Record<string, string> = {
   essay: "解答",
 };
 
-const PRIORITY_META: Record<string, { label: string; cls: string }> = {
-  high: { label: "优先攻克", cls: "high" },
-  medium: { label: "建议巩固", cls: "medium" },
-  low: { label: "可快速回顾", cls: "low" },
-};
 const PRIORITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
 
 const CONSOLIDATION_META: Record<Consolidation, { label: string; cls: string }> = {
@@ -144,7 +148,6 @@ function MistakeCard({
   const options = optionList(entry.options);
   const analyzing = entry.status === "pending" || entry.status === "analyzing";
   const priority = effectivePriority(entry);
-  const pr = PRIORITY_META[priority] ?? PRIORITY_META.medium;
   const consolidation = effectiveConsolidation(entry);
   const co = CONSOLIDATION_META[consolidation];
   const kp = analysis?.knowledgePoints?.[0] || entry.knowledgePoints[0];
@@ -163,25 +166,21 @@ function MistakeCard({
       <div className="mcard-col">
         <Link className="mcard-main" to={redoHref}>
           <div className="mcard-tags">
-            <span className={`mcard-priority ${pr.cls}`}>
-              <BloraAvatar size={13} />
-              {pr.label}
-            </span>
-            <span className={`mcard-consolidation ${co.cls}`}>{co.label}</span>
+            {!entry.mastered && priority === "high" && <span className="pill warn">优先攻克</span>}
             {kp && <span className="pill ok">{kp}</span>}
-            {errorType && <span className="pill warn">{ERROR_LABEL[errorType] ?? errorType}</span>}
+            {errorType && <span className="pill">{ERROR_LABEL[errorType] ?? errorType}</span>}
           </div>
           <h3 className="mcard-title">{analysis?.title || entry.title || (entry.number ? `第 ${entry.number} 题` : "错题")}</h3>
           {summaryLine && <p className="mcard-summary">{summaryLine}</p>}
           {analyzing && (
             <div className="mcard-analyzing">
               <BloraAvatar size={18} className="mistake-spark" />
-              <span>Blora 正在重新评估…</span>
+              <span>Blora 正在评估…</span>
             </div>
           )}
           <span className="mcard-redo">
             <IconPractice width={15} height={15} />
-            进入工作台重新做题
+            重做这道题
             <IconArrowRight width={14} height={14} />
           </span>
         </Link>
@@ -204,7 +203,7 @@ function MistakeCard({
           onClick={onToggle}
           aria-expanded={open}
         >
-          {open ? "收起评估" : "Blora 评估"}
+          {open ? "收起详情" : "查看解析"}
         </button>
         <button
           className={`mcard-master ${entry.mastered ? "on" : ""}`}
@@ -224,7 +223,7 @@ function MistakeCard({
               {co.label}
             </span>
             <span className="small muted">
-              共作答 {attempts.total} 次 · 做对 {attempts.correct} 次 · 做错 {attempts.wrong} 次 · 最近一次{attempts.latestCorrect ? "答对" : "答错"}
+              {entry.paperOrigin === "essay_review" ? "独立作文档案复习（不计入对错次数）" : `共作答 ${attempts.total} 次 · 做对 ${attempts.correct} 次 · 做错 ${attempts.wrong} 次 · 最近一次${attempts.latestCorrect ? "答对" : "答错"}`}
             </span>
           </div>
           <QuestionMaterial
@@ -234,6 +233,25 @@ function MistakeCard({
             className="mcard-material"
           />
           <div className="mcard-stem">{entry.stem}</div>
+          <QuestionFigures figures={entry.figures} maxHeight={250} />
+          {(entry.studentAnswer || entry.answer !== undefined) && (
+            <div className="mcard-past-compare">
+              {entry.studentAnswer ? (
+                <div className="small"><span className="muted">{entry.paperOrigin === "essay_review" ? "作文正文：" : "纸上当时作答："}</span><strong className={entry.paperOrigin === "essay_review" ? "" : "err-text"} style={entry.paperOrigin === "essay_review" ? { whiteSpace: "pre-wrap", fontWeight: 500, lineHeight: 1.7 } : undefined}>{entry.studentAnswer}</strong></div>
+              ) : null}
+              {entry.answer !== undefined && entry.answer !== null && String(entry.answer).trim() !== "" && (
+                <div className="small" style={{ marginTop: entry.studentAnswer ? 4 : 0 }}>
+                  <span className="muted">参考答案：</span>
+                  <strong className="ok-text">{Array.isArray(entry.answer) ? entry.answer.join("、") : String(entry.answer)}</strong>
+                </div>
+              )}
+            </div>
+          )}
+          {entry.redNotes && entry.redNotes.length > 0 && (
+            <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+              {entry.redNotes.map((n, i) => <span key={i} className="pill capture-red-note-pill">红笔笔记：{n}</span>)}
+            </div>
+          )}
           {options.length > 0 && (
             <div className="mcard-options">
               {options.map((o) => (
@@ -291,9 +309,16 @@ function MistakeCard({
               <BloraAvatar size={15} />
               {analyzing ? "评估中…" : "让 Blora 重新评估"}
             </button>
+            {entry.essaySessionId && (
+              <Link className="btn ghost mcard-foot-btn" to={`/essays/${entry.essaySessionId}${entry.essayReviewId ? `?review=${entry.essayReviewId}` : ""}`}>
+                <IconEssay width={14} height={14} />去作文批改页查看圈画与复评
+              </Link>
+            )}
+            {entry.paperOrigin !== "essay_review" && (
             <Link className="annot-link" to={`/library/${entry.paperId}`}>
-              查看原卷（{entry.paperTitle}{entry.number ? ` · 第 ${entry.number} 题` : ""}）
+              {entry.paperOrigin === "photo_capture" ? "查看原始照片" : "查看原卷"}（{entry.paperTitle}{entry.number ? ` · 第 ${entry.number} 题` : ""}）
             </Link>
+            )}
           </div>
         </div>
       )}
@@ -306,8 +331,27 @@ export function MistakesPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState<"all" | "active" | "mastered">("all");
+  const [filter, setFilter] = useState<"all" | "active" | "mastered">("active");
+  const [redoing, setRedoing] = useState(false);
+  const navigate = useNavigate();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [captureId, setCaptureId] = useState<string | null>(null);
+  const [openCaptures, setOpenCaptures] = useState<CaptureSummary[]>([]);
+
+  const loadOpenCaptures = useCallback(async () => {
+    try {
+      const r = await api<{ captures: CaptureSummary[] }>("/api/photo-captures?mode=mistake");
+      setOpenCaptures((r.captures || []).filter((c) => c.status !== "committed"));
+    } catch { /* non-critical */ }
+  }, []);
+
+  const hasActiveOpenCapture = openCaptures.some((c) => c.status === "queued" || c.status === "recognizing");
+  useEffect(() => {
+    void loadOpenCaptures();
+    if (!hasActiveOpenCapture) return;
+    const t = window.setInterval(() => { void loadOpenCaptures(); }, 6000);
+    return () => window.clearInterval(t);
+  }, [loadOpenCaptures]);
 
   const load = useCallback(async () => {
     try {
@@ -398,25 +442,71 @@ export function MistakesPage() {
 
   const report = data?.report ?? null;
   const counts = data?.counts ?? { total: 0, analyzed: 0, pending: 0, error: 0, mastered: 0 };
+  const activeCount = counts.total - counts.mastered;
   const reportBusy = busy || organizing;
+
+  async function startRedo() {
+    if (redoing || activeCount === 0) return;
+    setRedoing(true);
+    setError(null);
+    try {
+      const r = await api<{
+        session?: { attemptId: string } | null;
+        resumable?: { id: string } | null;
+      }>("/api/practice/start", {
+        method: "POST",
+        body: JSON.stringify({ source: { kind: "mistakes", limit: 10 }, from: "mistakes" }),
+      });
+      const id = r.session?.attemptId || r.resumable?.id;
+      if (id) navigate(`/practice?attempt=${id}&from=mistakes`);
+      else setError("暂时没有可重做的错题");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "无法开始错题重做");
+    } finally {
+      setRedoing(false);
+    }
+  }
 
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Mistakes</div>
+          <div className="eyebrow">错题本</div>
           <h1>错题本</h1>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          <button className="btn ghost" onClick={() => load()}>刷新</button>
-          <button className="btn" disabled={reportBusy || counts.analyzed === 0} onClick={organize}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <PhotoCaptureLauncher
+            mode="mistake"
+            label="拍照录错题"
+            cameraLabel="拍照录错题"
+            className="btn"
+            onCaptureCreated={(id) => { setCaptureId(id); void loadOpenCaptures(); }}
+            onError={(m) => setError(m)}
+          />
+          <button className="btn ghost" disabled={reportBusy || counts.analyzed === 0} onClick={organize}>
             <BloraAvatar size={16} />
-            {organizing ? "Blora 评估中…" : "让 Blora 重新评估"}
+            {organizing ? "Blora 评估中…" : "重新评估"}
           </button>
         </div>
       </div>
 
       {error && <div className="notice err" style={{ marginBottom: 12 }}>{error}</div>}
+
+      {openCaptures.length > 0 && (
+        <div className="card" style={{ padding: "10px 14px", marginBottom: 14 }}>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <span className="small muted">拍照识别任务（可继续核对）：</span>
+            {openCaptures.slice(0, 5).map((c) => {
+              const stLabel = c.status === "queued" || c.status === "recognizing" ? "识别中…" : c.status === "review" ? `待核对 ${c.stats.itemCount} 题` : "识别失败";
+              return (
+                <button key={c.id} type="button" className={`pick-chip ${c.status === "review" ? "on" : ""}`} onClick={() => setCaptureId(c.id)}>
+                  {c.title || "拍照作业"} · {stLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {counts.total === 0 ? (
         <div className="card mistake-empty">
@@ -427,64 +517,72 @@ export function MistakesPage() {
         </div>
       ) : (
         <>
-          <section className="blora-eval card">
-            <div className="blora-eval-head">
-              <div className="row" style={{ gap: 10 }}>
-                <BloraAvatar size={32} />
-                <div>
-                  <div className="eyebrow" style={{ marginBottom: 1 }}>Blora Agent 评估</div>
-                  <h3>先攻克这些</h3>
-                </div>
+          {activeCount > 0 && (
+            <section className="mistake-redo-banner card">
+              <div>
+                <h3>把错题再做一遍，比看解析更有效</h3>
+                <p className="small muted">已掌握 {counts.mastered} 道 · 还剩 {activeCount} 道待巩固，一次重做最多抽 10 道。</p>
               </div>
-              <div className="row" style={{ gap: 8 }}>
-                {organizing && <span className="pill">评估中…</span>}
+              <button className="btn primary hub-hero-btn" disabled={redoing} onClick={startRedo}>
+                {redoing ? "正在准备…" : `开始错题重做（${Math.min(10, activeCount)} 题）`}
+                <IconArrowRight width={16} height={16} />
+              </button>
+            </section>
+          )}
+
+          {report && (
+            <section className="blora-eval card">
+              <div className="blora-eval-head">
+                <div className="row" style={{ gap: 10 }}>
+                  <BloraAvatar size={32} />
+                  <div>
+                    <div className="eyebrow" style={{ marginBottom: 1 }}>Blora 评估</div>
+                    <h3>近期重点</h3>
+                  </div>
+                </div>
                 {data?.reportAt && <span className="small muted">更新于 {formatTime(data.reportAt)}</span>}
               </div>
-            </div>
-            {report ? (
-              <>
-                <p className="blora-eval-overview">{report.overview}</p>
-                {report.focusPoints.length > 0 && (
-                  <div className="blora-focus-list">
-                    {report.focusPoints.slice(0, 3).map((f, i) => (
-                      <div key={f.knowledgePoint} className="blora-focus-item">
-                        <span className="blora-focus-rank">{i + 1}</span>
-                        <div style={{ minWidth: 0 }}>
-                          <div className="row" style={{ gap: 8 }}>
-                            <strong>{f.knowledgePoint}</strong>
-                            <span className="pill warn">{f.mistakeCount} 道</span>
-                          </div>
-                          <p className="small muted" style={{ marginTop: 2 }}>{f.advice}</p>
+              <p className="blora-eval-overview">{report.overview}</p>
+              {report.focusPoints.length > 0 && (
+                <div className="blora-focus-list">
+                  {report.focusPoints.slice(0, 3).map((f, i) => (
+                    <div key={f.knowledgePoint} className="blora-focus-item">
+                      <span className="blora-focus-rank">{i + 1}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="row" style={{ gap: 8 }}>
+                          <strong>{f.knowledgePoint}</strong>
+                          <span className="pill warn">{f.mistakeCount} 道</span>
                         </div>
+                        <p className="small muted" style={{ marginTop: 2 }}>{f.advice}</p>
                       </div>
-                    ))}
-                  </div>
-                )}
-                {report.studyPlan.length > 0 && (
-                  <details className="blora-eval-plan">
-                    <summary>Blora 推荐的复习步骤</summary>
-                    <ol>
-                      {report.studyPlan.map((step, i) => <li key={i}>{step}</li>)}
-                    </ol>
-                  </details>
-                )}
-              </>
-            ) : (
-              <p className="muted" style={{ marginTop: 8 }}>
-                {counts.pending > 0 || organizing
-                  ? "Blora 正在评估错题…"
-                  : "Blora 正在准备报告…"}
-              </p>
-            )}
-          </section>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {report.studyPlan.length > 0 && (
+                <details className="blora-eval-plan">
+                  <summary>Blora 推荐的复习步骤</summary>
+                  <ol>
+                    {report.studyPlan.map((step, i) => <li key={i}>{step}</li>)}
+                  </ol>
+                </details>
+              )}
+            </section>
+          )}
+
+          {!report && (
+            <p className="small muted" style={{ margin: "0 2px 14px" }}>
+              {counts.pending > 0 || organizing ? "Blora 正在整理错题评估，不影响直接重做。" : "错题已按最近出错时间排序。"}
+            </p>
+          )}
 
           <div className="mistake-toolbar">
             <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-              <button className={`pick-chip ${filter === "all" ? "on" : ""}`} onClick={() => setFilter("all")}>
-                全部 {counts.total}
-              </button>
               <button className={`pick-chip ${filter === "active" ? "on" : ""}`} onClick={() => setFilter("active")}>
                 待巩固 {counts.total - counts.mastered}
+              </button>
+              <button className={`pick-chip ${filter === "all" ? "on" : ""}`} onClick={() => setFilter("all")}>
+                全部 {counts.total}
               </button>
               <button className={`pick-chip ${filter === "mastered" ? "on" : ""}`} onClick={() => setFilter("mastered")}>
                 已掌握 {counts.mastered}
@@ -514,6 +612,13 @@ export function MistakesPage() {
             </div>
           )}
         </>
+      )}
+      {captureId && (
+        <CaptureReview
+          captureId={captureId}
+          onClose={() => { setCaptureId(null); void load(); void loadOpenCaptures(); }}
+          onCommitted={() => { void load(); }}
+        />
       )}
     </>
   );

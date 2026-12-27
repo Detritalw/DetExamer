@@ -29,6 +29,29 @@ npm run dev
 
 没有 CrewRouter 连接时开发可用 `DETEXAM_DEV_PROVIDER_BASE_URL` 指向任意 OpenAI 兼容上游（见 `.env.example`）。
 
+## 桌面客户端（Tauri，自带服务端）
+
+桌面版用 Tauri v2 壳内置官方 Node 运行时、打包后的 Fastify 服务端与 Blora CLI。启动时自动拉起内置服务（仅监听 `127.0.0.1` 随机端口），窗口直接加载本地服务地址；关闭窗口时优雅停止服务端并回收子进程（Windows 通过 Job Object 兜底）。桌面数据目录默认位于系统应用数据目录（Linux `~/.local/share/net.bloret.detexam`、Windows `%APPDATA%\net.bloret.detexam`、macOS `~/Library/Application Support/net.bloret.detexam`），与开发模式 `data/` 互不干扰。
+
+- 本地调试桌面壳（需本机已安装 Rust stable 与对应平台 Tauri 系统依赖）：
+  ```bash
+  npm run desktop:dev
+  ```
+- 本地打包：
+  ```bash
+  npm run build
+  node scripts/build-desktop-server.mjs            # 下载并校验官方 Node 22 与 Blora Release 二进制
+  node scripts/smoke-desktop-server.mjs            # 可选：用打包出的 Node + 服务端做冒烟测试
+  npx tauri build
+  ```
+  若已备好本地二进制，可跳过下载：`node scripts/build-desktop-server.mjs --node /path/to/node --blora /path/to/blora`；加 `--skip-blora` 可不内置 Blora（之后在「设置 → 高级 → Blora 引擎」里填写路径）。
+- GitHub Actions 构建：`.github/workflows/desktop-build.yml` 在以下情况触发四平台矩阵构建（Windows NSIS、macOS arm64 `.dmg`、macOS Intel `.dmg`、Linux `.deb` + `.AppImage`）：
+  - 手动触发 `workflow_dispatch`（可指定打包的 Node / Blora 版本）：只上传 workflow artifacts；
+  - 推送标签 `desktop-v*`（如 `desktop-v0.1.0`）：构建后上传到自动创建的草稿 Release；
+  - 针对桌面/服务端/前端路径的 PR：构建产物并做打包前冒烟测试。
+  打包产物默认未配置代码签名证书（Windows 会有 SmartScreen 提示、macOS 首次需右键打开）；在仓库 secrets 里配置 `APPLE_*` 或签名证书后可在打包步骤开启签名。
+
+
 ## 已实现（M0–M5）
 
 - **账号**：本地账号（scrypt 密码哈希）、HttpOnly 会话、按用户隔离数据；CrewRouter OAuth 授权码 + PKCE 登录/绑定。

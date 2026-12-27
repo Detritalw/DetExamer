@@ -27,14 +27,14 @@ function extractGatewayKey(req: FastifyRequest): string | undefined {
   return typeof header === "string" ? header : undefined;
 }
 
-interface Upstream {
+export interface Upstream {
   url: string;
   token: string;
   baseUrl: string;
   connectionId?: string;
 }
 
-async function resolveUpstream(db: DB, config: AppConfig, userId: string): Promise<Upstream | null> {
+export async function resolveUpstream(db: DB, config: AppConfig, userId: string): Promise<Upstream | null> {
   const conn = await getActiveConnection(db, userId);
   if (conn) {
     const token = await getAccessToken(db, config, conn);

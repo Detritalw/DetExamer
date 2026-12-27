@@ -13,9 +13,21 @@
     "dev:web": "npm run dev -w web",
     "build": "npm run build -w web && npm run build -w server",
     "start": "npm run start -w server",
-    "test:import": "tsx scripts/test-import-pipeline.mts"
+    "tauri": "tauri",
+    "desktop:stage": "node scripts/build-desktop-server.mjs",
+    "desktop:prebuild": "npm run build && node scripts/build-desktop-server.mjs",
+    "desktop:smoke": "node scripts/smoke-desktop-server.mjs",
+    "desktop:dev": "npm run desktop:prebuild && tauri dev",
+    "desktop:build": "npm run desktop:prebuild && tauri build",
+    "test:import": "tsx scripts/test-import-pipeline.mts",
+    "test:zip": "tsx scripts/test-zip-import.mts",
+    "test:capture": "tsx scripts/test-photo-capture.mts",
+    "test:time": "tsx scripts/test-exam-time-plan.mts",
+    "test:essay": "tsx scripts/test-essay-review.mts"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "@tauri-apps/cli": "^2.13.1",
+    "concurrently": "^9.1.2",
+    "esbuild": "^0.28.2"
   }
 }

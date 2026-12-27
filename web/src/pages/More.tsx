@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type ConnectionInfo, type User } from "../api";
 import { BloraAvatar } from "../components/BloraAvatar";
-import { IconAnalysis, IconBell, IconChevronRight, IconGear, IconLibrary, IconLogout } from "../icons";
+import { IconAnalysis, IconBell, IconChevronRight, IconEssay, IconGear, IconLibrary, IconLogout } from "../icons";
 
 function UserAvatar({ user }: { user: User }) {
   const [failed, setFailed] = useState(false);
@@ -65,6 +65,14 @@ export function MorePage({
           tile: "agent",
           icon: <BloraAvatar size={19} />,
           to: "/agent",
+        },
+        {
+          key: "essay",
+          label: "作文批改",
+          hint: "高考细则圈画精批",
+          tile: "essay",
+          icon: <IconEssay width={19} height={19} />,
+          to: "/essays",
         },
         {
           key: "analysis",

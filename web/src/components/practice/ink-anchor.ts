@@ -182,20 +182,22 @@ function bCacheWriteAnchorRect(blocks: BlockMap[], c: { code: number; charIndex:
   }
 }
 
-export function remapInkPath(root: HTMLElement | null, svgPath: string, anchors?: InkAnchors | null): string {
-  if (!root || !isCharAnchors(anchors) || !svgPath) return svgPath;
-  const area = root.getBoundingClientRect();
-  if (!area.width || !area.height) return svgPath;
+function remapInkPathWithBlocks(
+  blocks: BlockMap[],
+  area: { left: number; top: number; width: number; height: number },
+  svgPath: string,
+  anchors: InkAnchors,
+): string {
+  if (!svgPath) return svgPath;
   const nums = extractNumbers(svgPath);
   const pairCount = Math.floor(nums.length / 2);
   if (pairCount < 1 || anchors.pts.length !== pairCount * 2) return svgPath;
 
-  const blocks = createBlocks(root);
   const b = blockByCode(blocks, anchors.ch[0]);
   let cr = b ? charRectFromMap(b, anchors.ch[1]) : null;
   if (!cr && b) cr = charRectFromMap(b, anchors.ch[1] - 1) ?? charRectFromMap(b, anchors.ch[1] + 1);
   if (!cr) {
-    // Primary character not currently visible (e.g. collapsed material): scale relative to card.
+    // Primary character not currently visible (e.g. collapsed material): keep previous path.
     return svgPath;
   }
 
@@ -207,4 +209,26 @@ export function remapInkPath(root: HTMLElement | null, svgPath: string, anchors?
   }
   let k = 0;
   return svgPath.replace(/-?\d+(?:\.\d+)?/g, () => String(mapped[k++]));
+}
+
+export function remapInkPath(root: HTMLElement | null, svgPath: string, anchors?: InkAnchors | null): string {
+  if (!root || !isCharAnchors(anchors) || !svgPath) return svgPath;
+  const area = root.getBoundingClientRect();
+  if (!area.width || !area.height) return svgPath;
+  return remapInkPathWithBlocks(createBlocks(root), area, svgPath, anchors);
+}
+
+/** Remap many strokes sharing one text-span index and one cached character lookup (for smooth scroll remaps). */
+export function remapAnchoredInksBatch(
+  root: HTMLElement | null,
+  items: Array<{ path: string; anchors?: InkAnchors }>,
+): string[] {
+  if (!root) return items.map((i) => i.path);
+  const area = root.getBoundingClientRect();
+  if (!area.width || !area.height) return items.map((i) => i.path);
+  const blocks = createBlocks(root);
+  return items.map((item) => {
+    if (!isCharAnchors(item.anchors)) return item.path;
+    return remapInkPathWithBlocks(blocks, area, item.path, item.anchors);
+  });
 }

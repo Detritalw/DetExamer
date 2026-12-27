@@ -3,12 +3,15 @@ import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { PendingQuestionCard, type QuestionPrompt } from "../components/PendingQuestion";
+import { ParseActivity } from "../components/ParseActivity";
 import { GlassSelect, useConfirm } from "../components/ui";
 import { QuestionMaterial } from "../components/QuestionMaterial";
 import { BloraPanel, type BloraPanelPrompt } from "../components/BloraPanel";
 import { BloraAvatar } from "../components/BloraAvatar";
 import { BloraPageLoader } from "../components/BloraLoader";
-import { IconAdd, IconCheck, IconClose, IconPlay, IconPractice } from "../icons";
+import { IconAdd, IconCheck, IconClock, IconClose, IconPlay, IconPractice } from "../icons";
+import { formatDurationText } from "../components/practice/types";
+import { QuestionFigures } from "../components/CroppedFigure";
 
 interface OptionItem { key: string; text: string }
 interface QuestionItem {
@@ -25,6 +28,9 @@ interface QuestionItem {
   knowledgePoints: string[];
   difficulty: number | null;
   score: number | null;
+  suggestedTimeSec?: number | null;
+  studentAnswer?: string | null;
+  figures?: Array<{ label?: string; bbox: number[]; sourceUrl: string }>;
   confidence: number | null;
   answerStatus: string;
   anchors: unknown[];
@@ -41,6 +47,10 @@ interface PaperDetail {
     pageCount: number | null;
     parseStatus: string;
     parseError: string | null;
+    parseActivity?: string | null;
+    examDurationMin?: number | null;
+    examDurationSource?: string | null;
+    timePlanNote?: string | null;
     parseReport?: { warnings: string[]; questionCount: number; confirmedAnswerCount: number } | null;
     pendingQuestion: QuestionPrompt | null;
   };
@@ -74,6 +84,8 @@ export function PaperEditor() {
   const [sourceMode, setSourceMode] = useState<"file" | "text">("file");
   const [showSource, setShowSource] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [durationInput, setDurationInput] = useState("");
+  const [planningTime, setPlanningTime] = useState(false);
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [activeSource, setActiveSource] = useState(0);
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -104,6 +116,11 @@ export function PaperEditor() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (data?.paper.examDurationMin != null) setDurationInput(String(data.paper.examDurationMin));
+    else setDurationInput("");
+  }, [data?.paper.id, data?.paper.examDurationMin]);
 
   useEffect(() => {
     if (!id || !data) return;
@@ -153,6 +170,34 @@ export function PaperEditor() {
       load();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "保存失败");
+      load();
+    }
+  }
+
+  async function replanTime() {
+    setPlanningTime(true);
+    setMsg(null);
+    try {
+      const trimmed = durationInput.trim();
+      const examDurationMin = trimmed ? Number(trimmed) : null;
+      if (trimmed && (!Number.isFinite(examDurationMin) || examDurationMin! < 10 || examDurationMin! > 600)) {
+        setMsg("考试时长需为 10–600 分钟之间的数字");
+        return;
+      }
+      const r = await api<{ examDurationMin: number; timePlanNote?: string | null }>(`/api/papers/${paper.id}/plan-time`, {
+        method: "POST",
+        body: JSON.stringify({ examDurationMin }),
+      });
+      setMsg(
+        r.timePlanNote
+          ? `已按 ${r.examDurationMin} 分钟重新分配各题用时（${r.timePlanNote}）`
+          : `Blora 已按 ${r.examDurationMin} 分钟重新规划每题建议用时，合计严格等于考试时长`,
+      );
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "重新规划时间失败");
+    } finally {
+      setPlanningTime(false);
     }
   }
 
@@ -329,7 +374,7 @@ export function PaperEditor() {
     <>
       <div className="page-head">
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="eyebrow">Review · 校对</div>
+          <div className="eyebrow">试卷详情</div>
           <h1>
             <input
               value={paper.title}
@@ -351,6 +396,42 @@ export function PaperEditor() {
             />
             <span className="small muted">{paper.sourceName} · {questions.length} 题{paper.pageCount ? ` · ${paper.pageCount} 页` : ""}</span>
           </div>
+          {questions.length > 0 && (
+            <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span className="small muted" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <IconClock width={14} height={14} />考试时长
+              </span>
+              <input
+                type="number"
+                min={10}
+                max={600}
+                value={durationInput}
+                onChange={(e) => setDurationInput(e.target.value)}
+                placeholder="分钟"
+                aria-label="考试时长（分钟）"
+                style={{ width: 78, height: 30, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line-strong)", background: "var(--field)", fontSize: 12.5 }}
+              />
+              <span className="small muted">分钟</span>
+              <button className="btn" style={{ height: 30, fontSize: 12 }} disabled={planningTime || busy} onClick={replanTime} title="由 Blora 结合题型、分值、难度和阅读量重新分配每题用时，并严格保证总和等于考试时长">
+                <BloraAvatar size={14} />{planningTime ? "规划中…" : "让 Blora 规划用时"}
+              </button>
+              <span className="small muted">
+                {(() => {
+                  const totalSec = questions.reduce((s, q) => s + (q.suggestedTimeSec ?? 0), 0);
+                  const sourceLabel =
+                    paper.examDurationSource === "paper" ? "卷面标注"
+                    : paper.examDurationSource === "gaokao" ? "高考标准时长"
+                    : paper.examDurationSource === "user" ? "手动指定"
+                    : paper.examDurationSource === "ai" ? "Blora 推断"
+                    : "估算";
+                  const parts: string[] = [];
+                  if (paper.examDurationMin) parts.push(`${sourceLabel} ${paper.examDurationMin} 分钟`);
+                  if (totalSec > 0) parts.push(`各题建议用时合计 ${(totalSec / 60).toFixed(1).replace(/\.0$/, "")} 分钟`);
+                  return parts.length ? parts.join(" · ") : "尚未生成建议用时，点击左侧按钮让 Blora 规划";
+                })()}
+              </span>
+            </div>
+          )}
         </div>
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
           <button className="btn" onClick={() => navigate("/library")}>返回</button>
@@ -360,24 +441,19 @@ export function PaperEditor() {
           </button>
           {questions.length > 0 && (
             <>
-              <button className="btn" onClick={() => startPractice("exam")} disabled={paper.status !== "published"} title={paper.status !== "published" ? "发布试卷后可整卷考试" : "整卷考试"}>
+              <button className="btn" onClick={() => startPractice("exam")}>
                 <IconPractice width={15} height={15} />整卷考试
               </button>
               <button className="btn primary" onClick={() => startPractice("practice")}>
-                <IconPlay width={15} height={15} />{paper.status === "published" ? "开始做题" : "试做"}
+                <IconPlay width={15} height={15} />开始做题
               </button>
             </>
-          )}
-          {paper.status === "published" ? (
-            <button className="btn ghost" onClick={() => patchPaper({ status: "draft" }, "已转为草稿")}>已发布 · 转为草稿</button>
-          ) : (
-            <button className="btn" disabled={questions.length === 0} onClick={() => patchPaper({ status: "published" }, "已发布到试卷库")}>发布试卷</button>
           )}
         </div>
       </div>
 
       {msg && <div className="notice ok" style={{ marginBottom: 12 }}>{msg}</div>}
-      {busy && <div className="notice" style={{ marginBottom: 12 }}>Blora 正在解析本卷…</div>}
+      <ParseActivity status={paper.parseStatus} activity={paper.parseActivity} variant="banner" className="editor-parse-activity" />
       {paper.pendingQuestion && (
         <PendingQuestionCard
           key={paper.pendingQuestion.id}
@@ -458,6 +534,11 @@ export function PaperEditor() {
                       />
                       <span className="pill">第 {q.number ?? idx + 1} 题</span>
                       <span className="pill">{TYPES.find(([k]) => k === q.type)?.[1] ?? q.type}</span>
+                      {q.suggestedTimeSec != null && (
+                        <span className="pill" title="Blora 规划的建议做题用时">
+                          <IconClock width={12} height={12} />建议 {formatDurationText(q.suggestedTimeSec)}
+                        </span>
+                      )}
                       {q.confidence != null && <span className="pill">置信 {Math.round(q.confidence * 100)}%</span>}
                       {q.answerStatus === "ai-derived" && <span className="pill warn">AI 推导答案</span>}
                       {q.answerStatus === "uncertain" && <span className="pill err">答案待确认</span>}
@@ -465,6 +546,9 @@ export function PaperEditor() {
                       {!q.explanation && <span className="pill">缺解析</span>}
                     </div>
                     <div className="row">
+                      {q.type === "essay" && (
+                        <button className="btn ghost" onClick={() => navigate(`/essays/new?questionId=${q.id}`)}>作文精细批改</button>
+                      )}
                       <button className="btn ghost" onClick={() => setEditingId(editingId === q.id ? null : q.id)}>{editingId === q.id ? "收起" : "编辑"}</button>
                       <button className="btn danger" onClick={() => removeQuestion(q.id)}>删除</button>
                     </div>
@@ -495,12 +579,16 @@ export function PaperEditor() {
                         )
                       )}
                       <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5, lineHeight: 1.7 }}>{q.stem || <span className="muted">（空题干）</span>}</div>
+                      <QuestionFigures figures={q.figures} maxHeight={220} />
                       {q.options.length > 0 && (
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 16px", marginTop: 8 }}>
                           {q.options.map((o) => (
                             <div key={o.key}><strong>{o.key}.</strong> {o.text}</div>
                           ))}
                         </div>
+                      )}
+                      {(q.studentAnswer || q.studentAnswer === "") && q.studentAnswer !== null && q.studentAnswer !== undefined && (
+                        <div className="small" style={{ marginTop: 8 }}><span className="muted">纸上当时作答：</span><strong>{q.studentAnswer || "（未辨认）"}</strong></div>
                       )}
                       <div className="small" style={{ marginTop: 10 }}>
                         <span className="muted">答案：</span>{answerToText(q.answer) || <span className="muted">未填写</span>}
@@ -521,9 +609,6 @@ export function PaperEditor() {
 
           <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: "wrap" }}>
             <button className="btn" onClick={addQuestion}><IconAdd width={14} height={14} />添加题目</button>
-            {paper.status !== "published" && questions.length > 0 && (
-              <button className="btn primary" onClick={() => patchPaper({ status: "published" }, "已发布到试卷库")}>发布试卷</button>
-            )}
           </div>
         </div>
 
@@ -537,6 +622,7 @@ function QuestionEditor({ q, onSaved }: { q: QuestionItem; onSaved: () => void }
   const [number, setNumber] = useState(q.number ?? "");
   const [type, setType] = useState(q.type);
   const [stem, setStem] = useState(q.stem);
+  const [studentAnswer, setStudentAnswer] = useState(q.studentAnswer ?? "");
   const [material, setMaterial] = useState(q.material ?? "");
   const [materialGroup, setMaterialGroup] = useState(q.materialGroup ?? "");
   const [options, setOptions] = useState<OptionItem[]>(q.options);
@@ -545,6 +631,9 @@ function QuestionEditor({ q, onSaved }: { q: QuestionItem; onSaved: () => void }
   const [kp, setKp] = useState(q.knowledgePoints.join("，"));
   const [difficulty, setDifficulty] = useState(q.difficulty != null ? String(q.difficulty) : "");
   const [score, setScore] = useState(q.score != null ? String(q.score) : "");
+  const [suggestedMin, setSuggestedMin] = useState(
+    q.suggestedTimeSec != null ? String(Math.round((q.suggestedTimeSec / 60) * 100) / 100) : "",
+  );
   const [answerStatus, setAnswerStatus] = useState(q.answerStatus);
   const [busy, setBusy] = useState(false);
 
@@ -575,6 +664,7 @@ function QuestionEditor({ q, onSaved }: { q: QuestionItem; onSaved: () => void }
           number: number.trim() || null,
           type,
           stem,
+          studentAnswer: studentAnswer.trim() || null,
           material: material.trim() || null,
           materialGroup: materialGroup.trim() || null,
           options,
@@ -583,6 +673,7 @@ function QuestionEditor({ q, onSaved }: { q: QuestionItem; onSaved: () => void }
           knowledgePoints: kp.split(/[,，、]/).map((s) => s.trim()).filter(Boolean),
           difficulty: difficulty ? Number(difficulty) : null,
           score: score ? Number(score) : null,
+          suggestedTimeSec: suggestedMin.trim() && Number(suggestedMin) > 0 ? Math.round(Number(suggestedMin) * 60) : null,
           answerStatus,
         }),
       });
@@ -596,6 +687,9 @@ function QuestionEditor({ q, onSaved }: { q: QuestionItem; onSaved: () => void }
     <div className="stack">
       <div className="row" style={{ flexWrap: "wrap" }}>
         <div className="field" style={{ width: 100 }}><label>题号</label><input value={number} onChange={(e) => setNumber(e.target.value)} /></div>
+        {q.studentAnswer !== undefined && (
+          <div className="field" style={{ width: 140 }}><label>纸上当时原答</label><input value={studentAnswer} onChange={(e) => setStudentAnswer(e.target.value)} placeholder="无" /></div>
+        )}
         <div className="field" style={{ width: 120 }}>
           <label>题型</label>
           <GlassSelect
@@ -622,6 +716,7 @@ function QuestionEditor({ q, onSaved }: { q: QuestionItem; onSaved: () => void }
         </div>
         <div className="field" style={{ width: 90 }}><label>难度 1-5</label><input value={difficulty} onChange={(e) => setDifficulty(e.target.value)} /></div>
         <div className="field" style={{ width: 80 }}><label>分值</label><input value={score} onChange={(e) => setScore(e.target.value)} /></div>
+        <div className="field" style={{ width: 120 }}><label>建议用时（分钟）</label><input type="number" step="0.5" min="0.2" value={suggestedMin} onChange={(e) => setSuggestedMin(e.target.value)} placeholder="如 2.5" /></div>
       </div>
       <div className="field">
         <label>材料（多题共用时填写相同的“材料分组”，修改会同步到同组题目）</label>

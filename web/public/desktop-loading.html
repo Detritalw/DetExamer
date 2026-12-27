@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DetExam 启动中</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #faf7f8;
+        color: #241f24;
+        font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+      main {
+        max-width: 640px;
+        padding: 32px;
+        text-align: center;
+      }
+      .spinner {
+        width: 36px;
+        height: 36px;
+        margin: 0 auto 18px;
+        border-radius: 50%;
+        border: 3px solid rgba(36, 31, 36, 0.12);
+        border-top-color: #8a4b6b;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      h1 { font-size: 20px; margin: 0 0 6px; font-weight: 600; }
+      p { margin: 4px 0; color: #6d6570; }
+      pre {
+        display: none;
+        margin-top: 16px;
+        text-align: left;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 300px;
+        overflow: auto;
+        padding: 14px 16px;
+        border-radius: 10px;
+        background: #f4e9ee;
+        color: #7a2437;
+        font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="spinner" id="spinner"></div>
+      <h1>DetExam</h1>
+      <p id="message">正在启动本地服务，请稍候…</p>
+      <pre id="error"></pre>
+    </main>
+    <script>
+      window.detexamBootError = function (message) {
+        var spinner = document.getElementById("spinner");
+        var el = document.getElementById("error");
+        var label = document.getElementById("message");
+        if (spinner) spinner.style.display = "none";
+        if (label) label.textContent = "本地服务启动失败";
+        if (el) {
+          el.textContent = String(message || "未知错误");
+          el.style.display = "block";
+        }
+      };
+    </script>
+  </body>
+</html>
