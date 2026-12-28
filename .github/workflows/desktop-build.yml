@@ -174,11 +174,28 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          # Tauri bundler uses env::var_os, so empty-string APPLE_* vars trigger broken cert import / notarization.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!v:-}" ]; then unset "$v"; fi
+          done
+
+          UPDATER_CONFIG=""
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             echo "No TAURI_SIGNING_PRIVATE_KEY (PR / manual build); disabling updater artifacts for this build."
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+            UPDATER_CONFIG='{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
+
+          CONFIG_ARGS=()
+          if [ -n "${UPDATER_CONFIG}" ]; then
+            CONFIG_ARGS+=(--config "$UPDATER_CONFIG")
+          fi
+
+          # Without Apple Developer signing cert, skip Apple codesign (--no-sign).
+          # Tauri updater minisign signature (.sig) is still generated via TAURI_SIGNING_PRIVATE_KEY.
+          if [ "${{ runner.os }}" = "macOS" ] && [ -z "${APPLE_CERTIFICATE:-}" ]; then
+            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign "${CONFIG_ARGS[@]}"
           else
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} "${CONFIG_ARGS[@]}"
           fi
 
       - name: Give macOS updater archives unique arch-prefixed filenames
@@ -188,18 +205,22 @@ jobs:
           set -euo pipefail
           MAC_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/macos"
           ARCH="x86_64"
-          [[ "${{ matrix.target }}" == aarch64* ]] && ARCH="aarch64"
-          if [ -f "$MAC_DIR/DetExam.app.tar.gz" ]; then
-            mv "$MAC_DIR/DetExam.app.tar.gz" "$MAC_DIR/DetExam_${ARCH}.app.tar.gz"
-            mv "$MAC_DIR/DetExam.app.tar.gz.sig" "$MAC_DIR/DetExam_${ARCH}.app.tar.gz.sig"
+          if [[ "${{ matrix.target }}" == aarch64* ]]; then
+            ARCH="aarch64"
           fi
+          for f in "$MAC_DIR"/DetExam.app.tar.gz "$MAC_DIR"/DetExam.app.tar.gz.sig; do
+            if [ -f "$f" ]; then
+              mv "$f" "${f/DetExam.app/DetExam_${ARCH}.app}"
+            fi
+          done
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: DetExam-${{ matrix.target }}
-          path: ${{ matrix.artifact-paths }}
-          if-no-files-found: warn
+          path: |
+            ${{ matrix.artifact-paths }}
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload updater signatures for manifest aggregation
@@ -211,30 +232,6 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/**/*.sig
           if-no-files-found: error
           retention-days: 7
-
-      - name: Publish to GitHub Release draft on desktop-v* tag
-        if: startsWith(github.ref, 'refs/tags/desktop-v')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG="${{ github.ref_name }}"
-          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "$TAG" --draft --generate-notes --title "DetExam $TAG" --repo "${{ github.repository }}" || \
-            gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1
-          files=""
-          for pattern in ${{ matrix.artifact-paths }}; do
-            for f in $pattern; do
-              [ -e "$f" ] || continue
-              files="$files $f"
-            done
-          done
-          if [ -z "$files" ]; then
-            echo "No release files found" >&2
-            exit 1
-          fi
-          gh release upload "$TAG" --clobber --repo "${{ github.repository }}" $files
 
   server-package:
     name: Server package ${{ matrix.platform }}-${{ matrix.arch }}
@@ -338,12 +335,23 @@ jobs:
         with:
           node-version: 22
 
-      - name: Download release assets from draft release
+      - name: Download desktop release files from build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: DetExam-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p release-assets sigs server-pkgs
-          gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --dir release-assets --clobber
+          set -euo pipefail
+          mkdir -p sigs server-pkgs
+          TAG="${{ github.ref_name }}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --generate-notes --title "DetExam $TAG" --repo "${{ github.repository }}"
+          fi
 
       - name: Download updater signature artifacts
         uses: actions/download-artifact@v4
@@ -371,7 +379,7 @@ jobs:
           cp server-pkgs/*.tar.gz release-assets/
           cp scripts/update-server.sh release-assets/update-server.sh
           cd release-assets
-          sha256sum $(find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' \) -printf '%P\n') > SHA256SUMS.txt
+          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' \) -printf '%P\n' | sort | while IFS= read -r f; do sha256sum "$f"; done > SHA256SUMS.txt
           cd ..
           gh release upload "${{ github.ref_name }}" --clobber --repo "${{ github.repository }}" release-assets/*
 
