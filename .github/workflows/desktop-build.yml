@@ -185,17 +185,20 @@ jobs:
             UPDATER_CONFIG='{"bundle":{"createUpdaterArtifacts":false}}'
           fi
 
-          CONFIG_ARGS=()
-          if [ -n "${UPDATER_CONFIG}" ]; then
-            CONFIG_ARGS+=(--config "$UPDATER_CONFIG")
+          # Note: macOS /bin/bash is Bash 3.2 where "${arr[@]}" on an empty array fails under set -u.
+          SIGN_ARGS=""
+          if [ "${{ runner.os }}" = "macOS" ] && [ -z "${APPLE_CERTIFICATE:-}" ]; then
+            SIGN_ARGS="--no-sign"
           fi
 
-          # Without Apple Developer signing cert, skip Apple codesign (--no-sign).
-          # Tauri updater minisign signature (.sig) is still generated via TAURI_SIGNING_PRIVATE_KEY.
-          if [ "${{ runner.os }}" = "macOS" ] && [ -z "${APPLE_CERTIFICATE:-}" ]; then
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign "${CONFIG_ARGS[@]}"
+          if [ -n "${UPDATER_CONFIG}" ] && [ -n "${SIGN_ARGS}" ]; then
+            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign --config "$UPDATER_CONFIG"
+          elif [ -n "${UPDATER_CONFIG}" ]; then
+            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "$UPDATER_CONFIG"
+          elif [ -n "${SIGN_ARGS}" ]; then
+            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign
           else
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} "${CONFIG_ARGS[@]}"
+            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
           fi
 
       - name: Give macOS updater archives unique arch-prefixed filenames
