@@ -382,11 +382,21 @@ jobs:
           cp server-pkgs/*.tar.gz release-assets/
           cp scripts/update-server.sh release-assets/update-server.sh
           cd release-assets
-          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' \) -printf '%P\n' | sort | while IFS= read -r f; do sha256sum "$f"; done > SHA256SUMS.txt
+          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' \) -printf '%P\n' | sort > /tmp/assets-to-hash.txt
+          : > SHA256SUMS.txt
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            sha256sum "$f" >> SHA256SUMS.txt
+          done < /tmp/assets-to-hash.txt
+          cat SHA256SUMS.txt
           cd ..
-          gh release upload "${{ github.ref_name }}" --clobber --repo "${{ github.repository }}" release-assets/*
+          find release-assets -maxdepth 1 -type f -print0 | while IFS= read -r -d '' file; do
+            echo "Uploading $file"
+            gh release upload "${{ github.ref_name }}" --clobber --repo "${{ github.repository }}" "$file"
+          done
 
       - name: Build and push GHCR multi-arch / x64 Docker image
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
