@@ -208,7 +208,7 @@ jobs:
         with:
           name: UpdaterSigs-${{ matrix.target }}
           path: |
-            src-tauri/target/${{ matrix.target }}/release/bundle/**/${{ matrix.updater_subdir }}/*.sig
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.sig
           if-no-files-found: error
           retention-days: 7
 
@@ -221,7 +221,8 @@ jobs:
           set -euo pipefail
           TAG="${{ github.ref_name }}"
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "$TAG" --draft --generate-notes --title "DetExam $TAG" --repo "${{ github.repository }}"
+            gh release create "$TAG" --draft --generate-notes --title "DetExam $TAG" --repo "${{ github.repository }}" || \
+            gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1
           files=""
           for pattern in ${{ matrix.artifact-paths }}; do
             for f in $pattern; do
@@ -370,7 +371,7 @@ jobs:
           cp server-pkgs/*.tar.gz release-assets/
           cp scripts/update-server.sh release-assets/update-server.sh
           cd release-assets
-          sha256sum *.tar.gz *.AppImage *.deb *.dmg *.exe > SHA256SUMS.txt
+          sha256sum $(find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' \) -printf '%P\n') > SHA256SUMS.txt
           cd ..
           gh release upload "${{ github.ref_name }}" --clobber --repo "${{ github.repository }}" release-assets/*
 

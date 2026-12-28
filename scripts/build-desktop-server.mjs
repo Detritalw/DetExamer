@@ -191,8 +191,8 @@ async function stageNode(opts, spec, binariesDir) {
   if (opts.nodeBin) {
     fs.copyFileSync(opts.nodeBin, dest);
   } else {
-    const cacheDir = path.join(CACHE_DIR, "node", `v${opts.nodeVersion}-${opts.nodePlatform}`);
-    const archiveName = `node-v${opts.nodeVersion}-${opts.nodePlatform}.${spec.nodeArchive}`;
+    const cacheDir = path.join(CACHE_DIR, "node", `v${opts.nodeVersion}-${spec.nodePlatform}`);
+    const archiveName = `node-v${opts.nodeVersion}-${spec.nodePlatform}.${spec.nodeArchive}`;
     const cachedArchive = path.join(cacheDir, archiveName);
     fs.mkdirSync(cacheDir, { recursive: true });
     const shasumsText = (await fetchBuffer(`https://nodejs.org/dist/v${opts.nodeVersion}/SHASUMS256.txt`)).toString("utf8");
@@ -323,8 +323,9 @@ async function stageBlora(opts, spec, bloraDir) {
     ];
     let lastErr = null;
     for (const entry of downloadUrls) {
+      let url = typeof entry.url === "string" ? entry.url : "github-api-asset-url";
       try {
-        const url = typeof entry.url === "string" ? entry.url : await entry.url();
+        url = typeof entry.url === "string" ? entry.url : await entry.url();
         const buf = await fetchBuffer(url, entry.headers);
         if (expectedHash && sha256(buf) !== expectedHash) throw new Error("SHA-256 mismatch");
         fs.writeFileSync(cachedArchive, buf);

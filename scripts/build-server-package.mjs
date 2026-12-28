@@ -96,7 +96,10 @@ export function buildServerPackage(opts) {
   fs.mkdirSync(opts.out, { recursive: true });
   const archivePath = path.join(opts.out, assetName);
   // Use relative member names from staging root for clean extraction into release dir.
-  execFileSync("tar", ["-czf", archivePath, "-C", staging, "."], { stdio: "inherit" });
+  // Use forward-slash paths so Windows bsdtar does not misparse backslashes.
+  const posixArchive = archivePath.replace(/\\/g, "/");
+  const posixStaging = staging.replace(/\\/g, "/");
+  execFileSync("tar", ["-czf", posixArchive, "-C", posixStaging, "."], { stdio: "inherit" });
   const digest = sha256(fs.readFileSync(archivePath));
   fs.rmSync(staging, { recursive: true, force: true });
   console.log(`[server-pkg] Created ${archivePath} (${digest})`);
