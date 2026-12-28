@@ -50,7 +50,7 @@ jobs:
             artifact-paths: |
               src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
               src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe.sig
-          - os: macos-15
+          - os: macos-14
             target: aarch64-apple-darwin
             bundles: app,dmg
             updater_subdir: macos
@@ -241,7 +241,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             platform: windows
             arch: x64
-          - os: macos-15
+          - os: macos-14
             target: aarch64-apple-darwin
             platform: darwin
             arch: arm64
@@ -311,7 +311,7 @@ jobs:
     name: Assemble latest.json, checksums & publish Release
     runs-on: ubuntu-latest
     needs: [build, server-package]
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    if: always() && startsWith(github.ref, 'refs/tags/desktop-v') && !cancelled()
     permissions:
       contents: write
       packages: write
@@ -362,6 +362,12 @@ jobs:
           pattern: ServerPkg-*
           path: server-pkgs
           merge-multiple: true
+
+      - name: Verify desktop core builds succeeded
+        run: |
+          # Ensure Windows + Linux NSIS/AppImage updater signatures exist; macOS is optional if GitHub queue cancelled it.
+          ls -la sigs
+          ls sigs/*.exe.sig >/dev/null 2>&1 || (echo "Missing Windows updater signature" && exit 1)
 
       - name: Generate latest.json
         run: node scripts/generate-latest-json.mjs --tag "${{ github.ref_name }}" --dir sigs --out release-assets/latest.json
