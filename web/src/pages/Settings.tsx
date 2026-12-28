@@ -8,6 +8,7 @@ import { ModelLibraryDialog, modelMeta, prettyModelName, shortId, type ModelInfo
 import { useConfirm } from "../components/ui";
 import { IntelligentReply } from "../components/IntelligentUI";
 import { getPerfPreference, setPerfPreference, isLowEndHardware, type PerfPreference } from "../perf";
+import { UpdatesPanel } from "../update/UpdatesPanel";
 
 interface CrewConfig {
   baseUrl: string;
@@ -41,12 +42,13 @@ interface AiStatus {
   models: { textModel: string; visionModel: string };
 }
 
-type TabId = "connection" | "account" | "appearance" | "advanced";
+type TabId = "connection" | "account" | "appearance" | "advanced" | "update";
 
 const TABS: { id: TabId; label: string; hint: string }[] = [
   { id: "connection", label: "连接与模型", hint: "CrewRouter 登录、模型选择" },
   { id: "account", label: "账号", hint: "本机账号信息" },
   { id: "appearance", label: "外观", hint: "浅色 / 深色与配色" },
+  { id: "update", label: "版本与更新", hint: "自动更新与检查更新" },
   { id: "advanced", label: "高级", hint: "OAuth 参数" },
 ];
 
@@ -550,6 +552,10 @@ export function SettingsPage({ user, onRefresh, theme }: { user: User; onRefresh
               <BloraBinSetting />
             </section>
             </>
+          )}
+
+          {tab === "update" && (
+            <UpdatesPanel user={user} />
           )}
         </div>
       </div>

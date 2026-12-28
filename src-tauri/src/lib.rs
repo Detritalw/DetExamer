@@ -271,6 +271,7 @@ fn spawn_server(
         .env("DETEXAM_BLORA_WEB_PROXY_PORT", "0")
         .env("DETEXAM_BLORA_PROXY_HOST", "127.0.0.1")
         .env("DETEXAM_SHUTDOWN_TOKEN", &shutdown_token)
+        .env("DETEXAM_DESKTOP", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -451,12 +452,44 @@ fn assign_to_job(child: &Child) -> isize {
     }
 }
 
+#[tauri::command]
+fn desktop_update_env(app: tauri::AppHandle) -> serde_json::Value {
+    let os = std::env::consts::OS;
+    let is_appimage = std::env::var("APPIMAGE").map(|v| !v.is_empty()).unwrap_or(false);
+    let can_auto_install = os == "windows" || (os == "linux" && is_appimage);
+    serde_json::json!({
+        "os": os,
+        "isAppImage": is_appimage,
+        "canAutoInstall": can_auto_install,
+        "appVersion": app.package_info().version.to_string()
+    })
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("only http/https URLs are allowed".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    let result = Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(&url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(&url).spawn();
+    result.map(|_| ()).map_err(|e| format!("无法打开链接：{e}"))
+}
+
 pub fn run() {
     let sidecar_slot: SharedSidecar = Arc::new(Mutex::new(None));
     let setup_slot = sidecar_slot.clone();
     let cleanup_slot = sidecar_slot.clone();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![desktop_update_env, open_external_url])
         .setup(move |app| {
             let handle = app.handle().clone();
             thread::spawn(move || {

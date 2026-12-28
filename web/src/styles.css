@@ -3553,3 +3553,28 @@
 .sidebar .sidebar-foot { margin-top: 0; padding: 10px 10px 4px; }
 .today-step-btn { background: transparent; border: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .today-step-btn:hover .today-step-title { color: var(--accent); }
+
+/* In-app updater notifications and settings panel */
+.update-toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.update-toast { padding: 14px 16px; pointer-events: auto; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.16); }
+.update-toast-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+.update-toast p { margin: 0; font-size: 13px; }
+.update-progress-bar { height: 6px; border-radius: 999px; background: var(--field); overflow: hidden; margin-top: 8px; }
+.update-progress-bar > div { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+.btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
+.update-kv { display: grid; grid-template-columns: 140px 1fr; row-gap: 8px; column-gap: 12px; font-size: 14px; }
+@media (max-width: 720px) {
+  .update-toast-stack { right: 16px; left: 16px; bottom: 16px; width: auto; }
+  .update-kv { grid-template-columns: 1fr; row-gap: 2px; }
+  .update-kv > div:nth-child(even) { margin-bottom: 8px; }
+}

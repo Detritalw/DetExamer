@@ -23,11 +23,16 @@
     "test:zip": "tsx scripts/test-zip-import.mts",
     "test:capture": "tsx scripts/test-photo-capture.mts",
     "test:time": "tsx scripts/test-exam-time-plan.mts",
-    "test:essay": "tsx scripts/test-essay-review.mts"
+    "test:essay": "tsx scripts/test-essay-review.mts",
+    "test:update": "tsx scripts/test-updater.mts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
     "concurrently": "^9.1.2",
     "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1"
   }
 }

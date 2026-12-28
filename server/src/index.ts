@@ -26,6 +26,7 @@ import { registerPwaRoutes } from "./pwa.js";
 import { registerPhotoCaptureRoutes } from "./photo-capture-routes.js";
 import { recoverInterruptedPhotoCaptures } from "./photo-capture.js";
 import { registerEssayRoutes } from "./essay-routes.js";
+import { registerUpdaterRoutes } from "./updater.js";
 import { startScheduler } from "./scheduler.js";
 import { setNotificationPushHook } from "./notifications.js";
 import { maybePushViaCrewRouter } from "./crewrouter-push.js";
@@ -148,7 +149,9 @@ export async function startServer(): Promise<RunningServer> {
       return payload;
     }
     const contentType = String(reply.getHeader("content-type") ?? "");
-    if (contentType.includes("text/html")) {
+    if (pathOnly.endsWith("/version.json") || pathOnly === "/version.json") {
+      reply.header("Cache-Control", "no-store, no-cache, must-revalidate");
+    } else if (contentType.includes("text/html")) {
       // Do not emit X-Frame-Options on HTML documents; allow cross-origin embedding
       // via CSP frame-ancestors. Never cache index.html in special-browser WebViews.
       reply.removeHeader("X-Frame-Options");
@@ -235,6 +238,7 @@ export async function startServer(): Promise<RunningServer> {
   registerPwaRoutes(app);
   registerPhotoCaptureRoutes(app, { db, config });
   registerEssayRoutes(app, { db, config });
+  registerUpdaterRoutes(app, { db, config, closeServer });
 
   if (config.webDist) {
     await app.register(fastifyStatic, { root: config.webDist, prefix: "/" });

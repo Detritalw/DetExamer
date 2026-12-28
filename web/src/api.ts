@@ -106,6 +106,7 @@ export interface ConnectionInfo {
 }
 
 export interface StatusResponse {
+  version?: string;
   initialized: boolean;
   user: User | null;
   crewrouter: ConnectionInfo | null;

@@ -47,10 +47,25 @@ npm run dev
   若已备好本地二进制，可跳过下载：`node scripts/build-desktop-server.mjs --node /path/to/node --blora /path/to/blora`；加 `--skip-blora` 可不内置 Blora（之后在「设置 → 高级 → Blora 引擎」里填写路径）。
 - GitHub Actions 构建：`.github/workflows/desktop-build.yml` 在以下情况触发四平台矩阵构建（Windows NSIS、macOS arm64 `.dmg`、macOS Intel `.dmg`、Linux `.deb` + `.AppImage`）：
   - 手动触发 `workflow_dispatch`（可指定打包的 Node / Blora 版本）：只上传 workflow artifacts；
-  - 推送标签 `desktop-v*`（如 `desktop-v0.1.0`）：构建后上传到自动创建的草稿 Release；
+  - 推送标签 `desktop-v*`（如 `desktop-v0.1.0`）：构建四端桌面包与分平台服务端自更新包、生成 `latest.json` 和 `SHA256SUMS.txt`、推送 `ghcr.io/detritalw/detexamer` 镜像，全部就绪后将草稿 Release 正式转为公开发布（此时客户端与网页端才能检测到新版本）；
   - 针对桌面/服务端/前端路径的 PR：构建产物并做打包前冒烟测试。
   打包产物默认未配置代码签名证书（Windows 会有 SmartScreen 提示、macOS 首次需右键打开）；在仓库 secrets 里配置 `APPLE_*` 或签名证书后可在打包步骤开启签名。
 
+
+## 多端自动更新
+
+所有端统一跟踪 GitHub 正式 Release（tag `desktop-vX.Y.Z`，非草稿、非 prerelease）：
+
+- **桌面端（Windows NSIS / Linux AppImage）**：内置 `tauri-plugin-updater`，启动后及每 30 分钟自动检查并后台下载，校验 Tauri 签名后在你离开操作（5 分钟无交互且无后台导入/批改任务）后自动重启安装，也可在「设置 → 版本与更新」手动检查或立即重启。
+- **macOS / Linux `.deb`**：未配置 Apple 开发者证书签名或 `.deb` 包格式不支持直接替换，自动检测新版本后弹出提示并跳转 GitHub Release 下载页。
+- **Web / PWA（手机添加到主屏幕同样适用）**：前端每 2 分钟及切回窗口时拉取 `version.json`（`no-store`），发现新构建后弹出刷新提示（「立即刷新」或稍后手动刷新），无需重装应用。
+- **自建服务端（主机部署）**：
+  - 支持托管目录结构 `/opt/detexam/releases/<version>/` + `/opt/detexam/current` 软链，服务端下载对应平台的 `detexam-server-<platform>-<arch>.tar.gz`，校验 `SHA256SUMS.txt` 后原子切换软链并通过 systemd（`Restart=always`）或独立守护进程自动重启；源码目录（git clone）不会直接覆盖，给出更新命令。
+  - 仅 `owner` / `admin` 角色可在「设置 → 版本与更新」开启后台自动更新或手动触发更新。
+  - systemd 单元参考 `deploy/detexam.service.example`；手动/命令行升级使用 `sudo DETEXAM_DEPLOY_DIR=/opt/detexam bash scripts/update-server.sh`（随 Release 附带）。
+- **Docker 部署**：CI 构建推送 `ghcr.io/detritalw/detexamer:<version>` 与 `:latest`。使用 `docker compose up -d` 运行；如需全自动拉取新镜像并重建容器，运行 `docker compose --profile updater up -d` 启动 Watchtower（只监控带 `watchtower.enable=true` 标签的 `detexam` 服务）。
+- **发布前 Secrets**：桌面更新签名使用 Tauri Updater 密钥对（公钥已写入 `src-tauri/tauri.conf.json`）。需在 GitHub 仓库 Settings → Secrets and variables → Actions 配置 `TAURI_SIGNING_PRIVATE_KEY`（私钥字符串）与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（私钥密码），缺失时 Release 构建会报错提示，PR 构建自动跳过签名产物。无密钥时可在本地用 `npx tauri signer generate` 生成新密钥对并替换 `pubkey`（注意：更换公钥后旧客户端将无法验证新包，需手动重装一次）。
+- 测试：`npm run test:update` 运行版本比较、SHA256 校验、`latest.json` 聚合、原子软链切换与服务端包构建校验测试。
 
 ## 已实现（M0–M5）
 

@@ -1,0 +1,31 @@
+services:
+  detexam:
+    image: ghcr.io/detritalw/detexamer:latest
+    container_name: detexam
+    restart: unless-stopped
+    ports:
+      - "4173:4173"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 4173
+      DETEXAM_DATA_DIR: /data
+      # BLORA_BIN: /usr/local/bin/blora
+      # GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes:
+      - detexam-data:/data
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+
+  # Optional Watchtower profile: docker compose --profile updater up -d
+  # Polls GHCR every 5 minutes and only recreates containers with label watchtower.enable=true.
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: detexam-watchtower
+    restart: unless-stopped
+    profiles: ["updater"]
+    command: --label-enable --interval 300 --cleanup detexam
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  detexam-data:

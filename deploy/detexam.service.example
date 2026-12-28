@@ -1,0 +1,25 @@
+[Unit]
+Description=DetExam Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=detexam
+Group=detexam
+WorkingDirectory=/opt/detexam/current
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4173
+Environment=DETEXAM_DATA_DIR=/var/lib/detexam
+Environment=DETEXAM_ROOT=/opt/detexam/current
+# Environment=BLORA_BIN=/usr/local/bin/blora
+ExecStart=/usr/bin/node /opt/detexam/current/start.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

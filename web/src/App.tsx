@@ -22,6 +22,7 @@ import { RouteTransition } from "./components/RouteTransition";
 import { BloraPageLoader } from "./components/BloraLoader";
 import { startLiquidLens } from "./liquid";
 import { useLowPowerMode } from "./perf";
+import { UpdateManager } from "./update/UpdateManager";
 
 export default function App() {
   const theme = useTheme();
@@ -81,6 +82,7 @@ export default function App() {
 
   return (
     <ConfirmProvider>
+      <UpdateManager />
       <Shell
         user={status.user}
         crewrouter={status.crewrouter}

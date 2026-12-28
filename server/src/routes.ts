@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AppConfig } from "./config.js";
 import type { DB } from "./db.js";
@@ -115,7 +117,13 @@ export function registerRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get("/api/status", async (req) => {
     const user = me(req);
     const initialized = userCount(db) > 0;
+    let version = "0.1.0";
+    try {
+      const pkgPath = path.resolve(import.meta.dirname, "..", "..", "package.json");
+      if (fs.existsSync(pkgPath)) version = JSON.parse(fs.readFileSync(pkgPath, "utf8")).version ?? version;
+    } catch { /* ignore */ }
     return {
+      version,
       initialized,
       user: user ? publicUser(user) : null,
       crewrouter: user ? connectionInfo(db, user.id) : null,
