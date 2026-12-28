@@ -185,18 +185,11 @@ jobs:
             UPDATER_CONFIG='{"bundle":{"createUpdaterArtifacts":false}}'
           fi
 
-          # Note: macOS /bin/bash is Bash 3.2 where "${arr[@]}" on an empty array fails under set -u.
-          SIGN_ARGS=""
-          if [ "${{ runner.os }}" = "macOS" ] && [ -z "${APPLE_CERTIFICATE:-}" ]; then
-            SIGN_ARGS="--no-sign"
-          fi
-
-          if [ -n "${UPDATER_CONFIG}" ] && [ -n "${SIGN_ARGS}" ]; then
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign --config "$UPDATER_CONFIG"
-          elif [ -n "${UPDATER_CONFIG}" ]; then
+          # Note: do NOT pass --no-sign here — it also skips updater .sig generation.
+          # Empty APPLE_* variables are already unset above so macOS skips Apple codesign automatically,
+          # while TAURI_SIGNING_PRIVATE_KEY still produces the minisign .sig files for the updater.
+          if [ -n "${UPDATER_CONFIG}" ]; then
             npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "$UPDATER_CONFIG"
-          elif [ -n "${SIGN_ARGS}" ]; then
-            npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign
           else
             npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
           fi
