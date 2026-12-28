@@ -83,8 +83,8 @@ jobs:
           set -euo pipefail
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}.git"
-          git -c http.https://github.com/.extraheader="AUTHORIZATION: bearer ${{ github.token }}" \
-            fetch --depth 1 --no-tags origin "${{ github.sha }}"
+          # Public SHA-256 repo: anonymous HTTPS fetch works; GITHUB_TOKEN bearer extraheader fails on SHA-256 repos.
+          git -c http.version=HTTP/1.1 fetch --depth 1 --no-tags origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
 
       - name: Install Linux system dependencies
@@ -267,8 +267,8 @@ jobs:
           set -euo pipefail
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}.git"
-          git -c http.https://github.com/.extraheader="AUTHORIZATION: bearer ${{ github.token }}" \
-            fetch --depth 1 --no-tags origin "${{ github.sha }}"
+          # Public SHA-256 repo: anonymous HTTPS fetch works; GITHUB_TOKEN bearer extraheader fails on SHA-256 repos.
+          git -c http.version=HTTP/1.1 fetch --depth 1 --no-tags origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
 
       - name: Setup Node.js
@@ -328,8 +328,8 @@ jobs:
           set -euo pipefail
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}.git"
-          git -c http.https://github.com/.extraheader="AUTHORIZATION: bearer ${{ github.token }}" \
-            fetch --depth 1 --no-tags origin "${{ github.sha }}"
+          # Public SHA-256 repo: anonymous HTTPS fetch works; GITHUB_TOKEN bearer extraheader fails on SHA-256 repos.
+          git -c http.version=HTTP/1.1 fetch --depth 1 --no-tags origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
 
       - name: Setup Node.js
