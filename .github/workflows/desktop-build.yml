@@ -366,8 +366,9 @@ jobs:
       - name: Verify desktop core builds succeeded
         run: |
           # Ensure Windows + Linux NSIS/AppImage updater signatures exist; macOS is optional if GitHub queue cancelled it.
-          ls -la sigs
-          ls sigs/*.exe.sig >/dev/null 2>&1 || (echo "Missing Windows updater signature" && exit 1)
+          find sigs -type f
+          find sigs -name '*.sig' -type f | grep -q . || (echo "No updater signatures found in sigs/" && exit 1)
+          find sigs -path '*windows*' -name '*.sig' -type f -o -name '*.exe.sig' -type f | grep -q . || (echo "Missing Windows updater signature" && exit 1)
 
       - name: Generate latest.json
         run: node scripts/generate-latest-json.mjs --tag "${{ github.ref_name }}" --dir sigs --out release-assets/latest.json
