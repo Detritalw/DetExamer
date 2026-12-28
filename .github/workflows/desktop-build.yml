@@ -368,7 +368,7 @@ jobs:
           # Ensure Windows + Linux NSIS/AppImage updater signatures exist; macOS is optional if GitHub queue cancelled it.
           find sigs -type f
           find sigs -name '*.sig' -type f | grep -q . || (echo "No updater signatures found in sigs/" && exit 1)
-          find sigs -path '*windows*' -name '*.sig' -type f -o -name '*.exe.sig' -type f | grep -q . || (echo "Missing Windows updater signature" && exit 1)
+          find sigs \( -path '*windows*' -name '*.sig' -type f -o -name '*.exe.sig' -type f \) | grep -q . || (echo "Missing Windows updater signature" && exit 1)
 
       - name: Generate latest.json
         run: node scripts/generate-latest-json.mjs --tag "${{ github.ref_name }}" --dir sigs --out release-assets/latest.json
@@ -382,7 +382,10 @@ jobs:
           cp server-pkgs/*.tar.gz release-assets/
           cp scripts/update-server.sh release-assets/update-server.sh
           cd release-assets
-          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' \) -printf '%P\n' | sort > /tmp/assets-to-hash.txt
+          # upload-artifact preserves subdirectories (deb/, appimage/, dmg/, macos/); flatten everything into release-assets root.
+          find . -mindepth 2 -type f -exec mv -t . {} +
+          find . -mindepth 1 -type d -empty -delete
+          find . -maxdepth 1 -type f -printf '%P\n' | sort > /tmp/assets-to-hash.txt
           : > SHA256SUMS.txt
           while IFS= read -r f; do
             [ -f "$f" ] || continue
