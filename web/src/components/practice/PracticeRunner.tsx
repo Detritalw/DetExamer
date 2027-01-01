@@ -16,6 +16,7 @@ import { FocusBar } from "./FocusBar";
 import { useIsNarrow, useBodyScrollLock } from "../../layout";
 import { BloraPageLoader } from "../BloraLoader";
 import {
+  TYPE_LABEL,
   answerText,
   formatDurationText,
   formatElapsed,
@@ -786,6 +787,43 @@ export function PracticeRunner({
         className={`focus-stage ${agentOpen ? "with-agent" : ""}`}
         style={(agentOpen && agentWidth && !narrow ? { "--agent-w": `${agentWidth}px` } : undefined) as CSSProperties | undefined}
       >
+        <aside className="focus-rail" aria-label="题目列表">
+          <div className="focus-rail-head">
+            <span>题目</span>
+            <span className="focus-rail-count">{session.examMode ? filledCount : gradedCount}/{session.questions.length}</span>
+          </div>
+          <div className="focus-rail-list">
+            {session.questions.map((item, i) => {
+              const r = session.responses[item.id];
+              const doneR = !session.examMode ? toSubmitResult(r) : undefined;
+              const st = doneR
+                ? (doneR.isCorrect === 1 ? "ok" : doneR.isCorrect === 0 ? "err" : "draft")
+                : !isUnansweredValue(answers[item.id]) ? "draft" : "";
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`focus-rail-item${i === index ? " on" : ""}`}
+                  aria-current={i === index ? "step" : undefined}
+                  onClick={() => {
+                    void flushCurrentDraft();
+                    setSlideDir(i < index ? "prev" : "next");
+                    setIndex(i);
+                  }}
+                >
+                  <span className="rail-num">{i + 1}</span>
+                  <span className="rail-type">{item.composition ? "作文" : (TYPE_LABEL[item.type] ?? "题目")}</span>
+                  <span className={`rail-dot ${st}`} aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+          <div className="focus-rail-foot">
+            <div className="focus-rail-track"><div style={{ width: `${progress}%` }} /></div>
+            <span>{session.examMode ? `已填 ${filledCount}` : `已交 ${gradedCount}`} / {session.questions.length}</span>
+          </div>
+        </aside>
+
         {sheetOpen && (
           <AnswerSheet
             questionIds={questionIds}

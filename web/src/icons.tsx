@@ -21,6 +21,7 @@ import {
   MoreHorizontal24Regular,
   Play24Regular,
   ChevronRight24Regular,
+  ChevronDown24Regular,
   ClipboardTask24Regular,
   DataBarVertical24Regular,
   Dismiss24Regular,
@@ -107,6 +108,7 @@ export const IconCopy = sized(Copy24Regular);
 export const IconPlay = sized(Play24Regular);
 export const IconMore = sized(MoreHorizontal24Regular);
 export const IconChevronRight = sized(ChevronRight24Regular);
+export const IconChevronDown = sized(ChevronDown24Regular);
 export const IconExam = sized(ClipboardTextLtr24Regular);
 export const IconEraser = sized(Eraser24Regular);
 export const IconRedo = sized(ArrowRedo24Regular);

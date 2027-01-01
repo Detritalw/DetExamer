@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { IconCheck, IconChevronDown } from "../icons";
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -168,7 +169,7 @@ export function GlassSelect<T extends string>({
       >
         <span className={`ui-select-value ${selected ? "" : "placeholder"}`}>{selected ? selected.label : placeholder}</span>
         <span className="ui-select-caret" aria-hidden="true">
-          ▾
+          <IconChevronDown width={14} height={14} />
         </span>
       </button>
       {open &&
@@ -200,7 +201,7 @@ export function GlassSelect<T extends string>({
                 }}
               >
                 <span>{o.label}</span>
-                {o.value === value && <span className="ui-option-check">✓</span>}
+                {o.value === value && <span className="ui-option-check"><IconCheck width={13} height={13} /></span>}
               </button>
             ))}
           </div>,
@@ -391,7 +392,7 @@ export function DatePicker({
       >
         <span className={`ui-select-value ${value ? "" : "placeholder"}`}>{value ? formatDateDisplay(value) : placeholder}</span>
         <span className="ui-select-caret" aria-hidden="true">
-          ▾
+          <IconChevronDown width={14} height={14} />
         </span>
       </button>
       {open &&

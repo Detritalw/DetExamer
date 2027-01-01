@@ -858,6 +858,7 @@
      ------------------------------------------------------------------ */
   .shell.is-focus-mode {
     height: 100dvh;
+    padding: 0;
   }
   .shell.is-focus-mode > .body-grid {
     height: 100dvh;
@@ -868,24 +869,28 @@
       max(8px, var(--safe-left));
   }
   .shell.is-focus-mode .main > .paper { padding: 0; }
+  .shell.is-focus-mode > .body-grid > .main {
+    border-radius: 26px;
+    background: var(--g-tint);
+    box-shadow: var(--g-depth), var(--shadow-win);
+  }
 
   .focus-bar {
     position: relative;
-    height: 52px;
+    height: 54px;
     padding: 0 8px;
     gap: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 0;
     overflow: hidden;
-    border-radius: 999px;
+    border-radius: 0;
   }
   .focus-bar .focus-back-btn {
-    width: 38px;
-    height: 38px;
-    min-height: 38px;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
     padding: 0;
     border-radius: 999px;
     flex: none;
-    background: var(--field);
   }
   .focus-back-label { display: none; }
   .focus-title {
@@ -927,9 +932,9 @@
     white-space: nowrap;
   }
   .focus-bar-btn {
-    width: 38px;
-    height: 38px;
-    min-height: 38px;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
     padding: 0;
     border-radius: 999px;
     flex: none;
@@ -938,11 +943,13 @@
 
   .focus-stage {
     gap: 0;
+    padding: 0 6px 6px;
     overflow: hidden;
   }
   .focus-main {
-    padding: 4px 2px 8px;
-    gap: 10px;
+    padding: 18px 16px 28px;
+    gap: 12px;
+    border-radius: 20px;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
   }
