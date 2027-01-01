@@ -32,7 +32,7 @@ import { setNotificationPushHook } from "./notifications.js";
 import { maybePushViaCrewRouter } from "./crewrouter-push.js";
 import { GatewayKeyRegistry, registerGateway } from "./gateway.js";
 import { AgentManager } from "./agent.js";
-import { fetchIdentity, getAccessToken, getActiveConnection, refreshConnection } from "./crewrouter.js";
+import { fetchIdentity, getAccessToken, getActiveConnection, recoverExpiredConnection, refreshConnection } from "./crewrouter.js";
 
 export interface RunningServer {
   app: ReturnType<typeof Fastify>;
@@ -258,11 +258,17 @@ export async function startServer(): Promise<RunningServer> {
   const stopScheduler = startScheduler(db);
   // Keep CrewRouter OAuth tokens fresh even while idle: Blora Agent shares the
   // same token chain through its config file, and access tokens live only 15 min.
+  // Also recover connections that were expired by a transient refresh failure
+  // if the shared Blora token file shows the chain is alive.
   const refreshTimer = setInterval(() => {
     const rows = db
-      .prepare("SELECT id, access_expires_at FROM crewrouter_connections WHERE status = 'active'")
-      .all() as Array<{ id: string; access_expires_at: string }>;
+      .prepare("SELECT id, user_id, status, access_expires_at FROM crewrouter_connections WHERE status IN ('active', 'expired')")
+      .all() as Array<{ id: string; user_id: string; status: string; access_expires_at: string }>;
     for (const row of rows) {
+      if (row.status === "expired") {
+        recoverExpiredConnection(db, config, row.user_id);
+        continue;
+      }
       if (new Date(row.access_expires_at).getTime() - Date.now() < 5 * 60_000) {
         refreshConnection(db, config, row.id).catch((err) => {
           app.log.warn({ err }, "background token refresh failed");

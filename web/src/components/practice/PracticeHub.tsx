@@ -165,7 +165,7 @@ export function PracticeHub({ onBloraPractice: _unused }: { onBloraPractice?: ()
     }
     return {
       tag: "今日建议",
-      title: hub.stats.totalQuestions > 0 ? "随机抽 10 道题练练手" : "先挑一组题开始练习",
+      title: hub.stats.totalQuestions > 0 ? "随机抽 10 道题练习" : "先挑一组题开始练习",
       desc: hub.weakPoints.length ? `近期可以多关注：${hub.weakPoints.slice(0, 3).join("、")}` : "",
       actionLabel: hub.stats.totalQuestions > 0 ? "开始一组练习" : "去试卷库",
       onAction: () => {

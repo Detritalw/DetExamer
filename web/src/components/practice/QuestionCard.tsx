@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { flushSync } from "react-dom";
 import { api } from "../../api";
@@ -18,7 +18,7 @@ interface AnnotationItem {
   id: string;
   localKey?: string;
   kind: string;
-  data: { text?: string; quote?: string; excerpt?: string; target?: string; x?: number; y?: number; path?: string; color?: string; author?: string; source?: string; anchors?: InkAnchors; fromMaterial?: boolean };
+  data: { text?: string; quote?: string; excerpt?: string; target?: string; x?: number; y?: number; path?: string; color?: string; author?: string; source?: string; anchors?: InkAnchors | null; fromMaterial?: boolean; material?: { x: number; y: number } };
 }
 
 export interface LiveAnnotationEvent {
@@ -26,6 +26,20 @@ export interface LiveAnnotationEvent {
   action?: "add" | "update" | "delete";
   id?: string;
   annotation?: { id: string; kind: string; data?: Record<string, unknown> };
+}
+
+/** True when any point of an SVG path (viewBox 1000×600) lies inside the given rect. */
+function pathTouchesRect(path: string | undefined, rect: { x: number; y: number; w: number; h: number }): boolean {
+  if (!path || rect.w <= 0 || rect.h <= 0) return false;
+  const nums = path.match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length < 2) return false;
+  const tol = 4;
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const x = Number(nums[i]);
+    const y = Number(nums[i + 1]);
+    if (x >= rect.x - tol && x <= rect.x + rect.w + tol && y >= rect.y - tol && y <= rect.y + rect.h + tol) return true;
+  }
+  return false;
 }
 
 
@@ -60,14 +74,18 @@ export function QuestionCard({
   const [drawingActive, setDrawingActive] = useState(false);
   const [drawingFromMaterial, setDrawingFromMaterial] = useState(false);
   const [materialClip, setMaterialClip] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [materialScrollTop, setMaterialScrollTop] = useState(0);
   const materialClipId = `mclip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const currentPathElRef = useRef<SVGPathElement | null>(null);
   const drawDRef = useRef("");
   const drawRafRef = useRef<number | null>(null);
-  const [draft, setDraft] = useState<{ x: number; y: number; text: string; id?: string; pinId?: string; topPx?: number } | null>(null);
+  const [draft, setDraft] = useState<{ x: number; y: number; text: string; id?: string; pinId?: string; topPx?: number; material?: { x: number; y: number } } | null>(null);
   const [placingNote, setPlacingNote] = useState(false);
   const [eraseMenuOpen, setEraseMenuOpen] = useState(false);
+  const [eraseMenuClosing, setEraseMenuClosing] = useState(false);
   const [eraseMenuPos, setEraseMenuPos] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  const eraseMenuRef = useRef<HTMLDivElement | null>(null);
+  const eraseMenuCloseTimer = useRef<number | null>(null);
   const undoBtnRef = useRef<HTMLButtonElement | null>(null);
   const lpStateRef = useRef<{ timer: number | null; pointerId: number; sx: number; sy: number; suppressClick: boolean }>({ timer: null, pointerId: -1, sx: 0, sy: 0, suppressClick: false });
   const placeTapRef = useRef<{ id: number; sx: number; sy: number; x: number; y: number } | null>(null);
@@ -89,7 +107,7 @@ export function QuestionCard({
   // Active touch pointers for two-finger scrolling in pen/note modes.
   const activePointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const multiGesture = useRef(false);
-  const panState = useRef<{ lastY: number } | null>(null);
+  const panState = useRef<{ lastY: number; materialEl?: HTMLElement | null } | null>(null);
   const drawState = useRef<{
     pointerId: number;
     startClientX: number;
@@ -98,7 +116,6 @@ export function QuestionCard({
     moved: boolean;
     pointerType: string;
     fromButton: boolean;
-    materialPan?: boolean;
     fromMaterial?: boolean;
     materialEl?: HTMLElement | null;
     lastClientY: number;
@@ -127,6 +144,11 @@ export function QuestionCard({
   const markerTopsRef = useRef<Record<string, number>>({});
   const [markerTops, setMarkerTops] = useState<Record<string, number>>({});
   const positionedMarkersRef = useRef<AnnotationItem[]>([]);
+  const legacyMaterialAnchorsRef = useRef<Record<string, { x: number; y: number }>>({});
+  // Legacy strokes saved with a material anchor (ch code 999) while actually drawn outside
+  // the material body. Classified once from the saved path so scroll remaps never confuse
+  // them with real material strokes that merely scrolled out of the clip viewport.
+  const misAnchoredMaterialIdsRef = useRef<Set<string>>(new Set());
 
   function scaleUnanchoredPath(path: string, sx: number, sy: number): string {
     let idx = 0;
@@ -150,11 +172,23 @@ export function QuestionCard({
     };
   }
 
+  function classifyMisAnchoredMaterial(items: AnnotationItem[]) {
+    const clip = computeMaterialClip();
+    if (!clip) return;
+    for (const a of items) {
+      if (a.kind !== "ink" || a.data.fromMaterial === true) continue;
+      if (a.data.anchors?.ch?.[0] !== 999) continue;
+      if (!pathTouchesRect(a.data.path, clip)) misAnchoredMaterialIdsRef.current.add(a.id);
+    }
+  }
+
   function remapAllInksNow(prevSize?: { w: number; h: number } | null, nextSize?: { w: number; h: number }) {
     if (!areaRef.current) return;
     const sx = prevSize && nextSize && nextSize.w ? prevSize.w / nextSize.w : 1;
     const sy = prevSize && nextSize && nextSize.h ? prevSize.h / nextSize.h : 1;
     const nextClip = computeMaterialClip();
+    const materialScroll = areaRef.current.querySelector<HTMLElement>(".q-material-body")?.scrollTop ?? 0;
+    setMaterialScrollTop((prev) => (prev === materialScroll ? prev : materialScroll));
     setMaterialClip((prev) =>
       (prev === null && nextClip === null) ||
       (prev && nextClip && prev.x === nextClip.x && prev.y === nextClip.y && prev.w === nextClip.w && prev.h === nextClip.h)
@@ -165,7 +199,12 @@ export function QuestionCard({
       let changed = false;
       const batchPaths = remapAnchoredInksBatch(
         areaRef.current,
-        prev.map((a) => ({ path: a.data.path || "", anchors: a.data.anchors })),
+        prev.map((a) => {
+          // Legacy strokes mis-anchored to material while drawn outside its body must not
+          // move with the material's inner scroll.
+          const misAnchoredMaterial = misAnchoredMaterialIdsRef.current.has(a.id);
+          return { path: a.data.path || "", anchors: misAnchoredMaterial ? undefined : (a.data.anchors ?? undefined) };
+        }),
       );
       const next = prev.map((a, idx) => {
         if (!a.data.path) return a;
@@ -255,6 +294,9 @@ export function QuestionCard({
     setDraft(null);
     markerTopsRef.current = {};
     setMarkerTops({});
+    legacyMaterialAnchorsRef.current = {};
+    misAnchoredMaterialIdsRef.current = new Set();
+    setMaterialScrollTop(0);
     setPlacingNote(false);
     placeTapRef.current = null;
     stopLiveStroke();
@@ -282,9 +324,11 @@ export function QuestionCard({
     api<{ annotations: AnnotationItem[] }>(`/api/questions/${q.id}/annotations`)
       .then((r) => {
         if (!alive) return;
+        const loadedInks = r.annotations.filter((a) => a.kind === "ink" && typeof a.data.path === "string");
+        classifyMisAnchoredMaterial(loadedInks);
         setNotes(r.annotations.filter((a) => a.kind === "note"));
         setPins(r.annotations.filter((a) => a.kind === "pin"));
-        setInks(r.annotations.filter((a) => a.kind === "ink" && typeof a.data.path === "string"));
+        setInks(loadedInks);
         scheduleRemapAllInks();
         setHighlights(
           r.annotations
@@ -307,6 +351,7 @@ export function QuestionCard({
       if (ev.action === "add" && ev.annotation?.id) {
         const item: AnnotationItem = { id: ev.annotation.id, kind: ev.annotation.kind, data: (ev.annotation.data ?? {}) as AnnotationItem["data"] };
         if (item.kind === "ink" && item.data.path) {
+          classifyMisAnchoredMaterial([item]);
           setInks((prev) => (prev.some((x) => x.id === item.id) ? prev : [...prev, item]));
         } else if (item.kind === "highlight") {
           const quote = String(item.data.quote || item.data.text || "");
@@ -335,22 +380,28 @@ export function QuestionCard({
   // resizing or opening Blora never pulls a circle away from the words it surrounds.
   useEffect(() => {
     const pending = inks.filter(
-      (a) => a.data.path && !isCharAnchors(a.data.anchors) && !enrichedInkRef.current.has(a.id),
+      (a) =>
+        a.data.path &&
+        !enrichedInkRef.current.has(a.id) &&
+        (misAnchoredMaterialIdsRef.current.has(a.id) || !isCharAnchors(a.data.anchors)),
     );
     if (!pending.length) return;
-    pending.forEach((a) => enrichedInkRef.current.add(a.id));
     const timer = window.setTimeout(() => {
       for (const a of pending) {
         if (!a.data.path || !areaRef.current) continue;
+        enrichedInkRef.current.add(a.id);
+        const misAnchored = misAnchoredMaterialIdsRef.current.has(a.id);
         const isUser = a.data.author !== "blora" && a.data.source !== "blora";
         const { excerpt, regions } = isUser && !a.data.excerpt
           ? computeInkExcerptFromPath(areaRef.current, a.data.path)
           : { excerpt: "", regions: [] };
         const anchors = computeInkAnchors(areaRef.current, a.data.path);
-        if (!excerpt && !anchors) continue;
+        if (misAnchored) misAnchoredMaterialIdsRef.current.delete(a.id);
+        if (!excerpt && !anchors && !misAnchored) continue;
         const nextData: AnnotationItem["data"] = {
           ...a.data,
           ...(excerpt ? { excerpt, regions } : {}),
+          ...(misAnchored && !anchors ? { anchors: null } : {}),
           ...(anchors ? { anchors } : {}),
         };
         setInks((prev) => prev.map((x) => (x.id === a.id ? { ...x, data: nextData } : x)));
@@ -421,7 +472,12 @@ export function QuestionCard({
       await api(`/api/annotations/${draft.pinId}`, { method: "DELETE" }).catch(() => {});
       setPins((prev) => prev.filter((p) => p.id !== draft.pinId));
     }
-    const created = await createAnnotation("note", { text, x: draft.x, y: draft.y });
+    const created = await createAnnotation("note", {
+      text,
+      x: draft.x,
+      y: draft.y,
+      ...(draft.material ? { fromMaterial: true, material: draft.material } : {}),
+    });
     if (created) {
       if (draft.topPx != null) {
         const nextTops = { ...markerTopsRef.current, [created.id]: draft.topPx };
@@ -453,10 +509,19 @@ export function QuestionCard({
     }
   }
 
+  function clearEraseMenuCloseTimer() {
+    if (eraseMenuCloseTimer.current != null) {
+      window.clearTimeout(eraseMenuCloseTimer.current);
+      eraseMenuCloseTimer.current = null;
+    }
+  }
+
   function openEraseMenu() {
     const host = areaRef.current;
     const btn = undoBtnRef.current;
     if (!host || !btn) return;
+    clearEraseMenuCloseTimer();
+    setEraseMenuClosing(false);
     const hr = host.getBoundingClientRect();
     const br = btn.getBoundingClientRect();
     const relTop = br.top - hr.top;
@@ -466,19 +531,53 @@ export function QuestionCard({
     setPlacingNote(false);
   }
 
+  function closeEraseMenu() {
+    if (!eraseMenuOpen || eraseMenuCloseTimer.current != null) return;
+    setEraseMenuClosing(true);
+    eraseMenuCloseTimer.current = window.setTimeout(() => {
+      eraseMenuCloseTimer.current = null;
+      setEraseMenuOpen(false);
+      setEraseMenuClosing(false);
+    }, 170);
+  }
+
+  // Keep the bubble menu inside the card horizontally so its overflow never creates a
+  // horizontal scrollbar on the scrollable question column.
+  useLayoutEffect(() => {
+    if (!eraseMenuOpen || !eraseMenuPos) return;
+    const menu = eraseMenuRef.current;
+    const host = areaRef.current;
+    if (!menu || !host) return;
+    const hostW = host.getBoundingClientRect().width;
+    const menuW = menu.offsetWidth;
+    const pad = 8;
+    const minLeft = Math.min(menuW / 2 + pad, hostW / 2);
+    const maxLeft = Math.max(hostW - menuW / 2 - pad, hostW / 2);
+    const nextLeft = Math.min(maxLeft, Math.max(minLeft, eraseMenuPos.left));
+    if (Math.abs(nextLeft - eraseMenuPos.left) > 0.5) {
+      setEraseMenuPos({ ...eraseMenuPos, left: nextLeft });
+    }
+  }, [eraseMenuOpen, eraseMenuPos]);
+
   useEffect(() => {
+    clearEraseMenuCloseTimer();
     setEraseMenuOpen(false);
+    setEraseMenuClosing(false);
     clearLpTimer();
   }, [q.id]);
+
+  useEffect(() => {
+    return () => clearEraseMenuCloseTimer();
+  }, []);
 
   useEffect(() => {
     if (!eraseMenuOpen) return;
     const onDocDown = (e: PointerEvent) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.(".annot-bubble-menu, .annot-undo")) return;
-      setEraseMenuOpen(false);
+      closeEraseMenu();
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setEraseMenuOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeEraseMenu(); };
     document.addEventListener("pointerdown", onDocDown, true);
     window.addEventListener("keydown", onKey);
     return () => {
@@ -488,7 +587,7 @@ export function QuestionCard({
   }, [eraseMenuOpen]);
 
   async function eraseAllInks() {
-    setEraseMenuOpen(false);
+    closeEraseMenu();
     const targets = inks.filter((a) => a.kind === "ink");
     if (!targets.length) return;
     setInks((prev) => prev.filter((a) => a.kind !== "ink"));
@@ -535,8 +634,21 @@ export function QuestionCard({
 
   function openDraftAt(clientX: number, clientY: number) {
     const p = pointFromClient(clientX, clientY);
+    const host = areaRef.current;
+    const mEl = host?.querySelector<HTMLElement>(".q-material-body");
+    let material: { x: number; y: number } | undefined;
+    if (host && mEl) {
+      const hr = host.getBoundingClientRect();
+      const mr = mEl.getBoundingClientRect();
+      if (mr.width && mr.height && clientX >= mr.left && clientX <= mr.right && clientY >= mr.top && clientY <= mr.bottom) {
+        material = {
+          x: (clientX - mr.left) / mr.width,
+          y: clientY - mr.top + mEl.scrollTop,
+        };
+      }
+    }
     setShowHint(false);
-    setDraft({ x: p.nx, y: p.ny, topPx: p.topPx, text: "" });
+    setDraft({ x: p.nx, y: p.ny, topPx: p.topPx, text: "", ...(material ? { material } : {}) });
   }
 
   /** Click 写批注 to enter placement mode: next tap on the question places the note there. */
@@ -584,16 +696,15 @@ export function QuestionCard({
     activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (activePointers.current.size >= 2) {
       multiGesture.current = true;
+      panState.current = { lastY: averageActivePointerY(), materialEl: drawState.current?.materialEl ?? null };
       drawState.current = null;
       stopLiveStroke();
-      panState.current = { lastY: averageActivePointerY() };
       return;
     }
     if (multiGesture.current || draft) return;
 
     const p = pointFromClient(e.clientX, e.clientY);
     const materialEl = (e.target as HTMLElement | null)?.closest?.(".q-material-body") as HTMLElement | null;
-    const materialTouchPan = Boolean(materialEl && e.pointerType === "touch");
     drawState.current = {
       pointerId: e.pointerId,
       startClientX: e.clientX,
@@ -603,7 +714,6 @@ export function QuestionCard({
       moved: false,
       pointerType: e.pointerType,
       fromButton: Boolean((e.target as HTMLElement | null)?.closest?.(".option")),
-      materialPan: materialTouchPan,
       fromMaterial: Boolean(materialEl),
       materialEl,
     };
@@ -623,11 +733,12 @@ export function QuestionCard({
           const avgY = averageActivePointerY();
           if (panState.current) {
             const dy = panState.current.lastY - avgY;
-            const scroller = getScrollContainer();
+            const mEl = panState.current.materialEl;
+            const scroller = mEl && mEl.scrollHeight > mEl.clientHeight + 1 ? mEl : getScrollContainer();
             if (scroller) scroller.scrollTop += dy;
             else window.scrollBy(0, dy);
+            panState.current = { ...panState.current, lastY: avgY };
           }
-          panState.current = { lastY: avgY };
         }
         return;
       }
@@ -635,16 +746,6 @@ export function QuestionCard({
 
     const st = drawState.current;
     if (!st || st.pointerId !== e.pointerId) return;
-    if (st.materialPan) {
-      const mEl = st.materialEl || areaRef.current?.querySelector<HTMLElement>(".q-material-body");
-      const dy = st.lastClientY - e.clientY;
-      st.lastClientY = e.clientY;
-      if (mEl && Math.abs(dy) > 0) {
-        mEl.scrollTop += dy;
-        scheduleRemapAllInks();
-      }
-      return;
-    }
     let justStarted = false;
     if (!st.moved) {
       if (Math.hypot(e.clientX - st.startClientX, e.clientY - st.startClientY) < 5) return;
@@ -699,10 +800,6 @@ export function QuestionCard({
     if (!st || st.pointerId !== e.pointerId) return;
     drawState.current = null;
 
-    if (st.materialPan) {
-      stopLiveStroke();
-      return;
-    }
     if (st.moved) {
       const path = st.points.join(" ");
       stopLiveStroke();
@@ -801,12 +898,53 @@ export function QuestionCard({
   const isBloraAnnotation = (a: AnnotationItem) => a.data.author === "blora" || a.data.source === "blora";
   const userInks = inks.filter((a) => !isBloraAnnotation(a));
   const bloraInks = inks.filter(isBloraAnnotation);
-  const isMaterialInkItem = (a: AnnotationItem) => a.data.fromMaterial === true || a.data.anchors?.ch?.[0] === 999;
+  const isMaterialInkItem = (a: AnnotationItem) => {
+    if (a.data.fromMaterial === true) return true;
+    if (a.data.anchors?.ch?.[0] !== 999) return false;
+    return !misAnchoredMaterialIdsRef.current.has(a.id);
+  };
   const bloraNotes = notes.filter(isBloraAnnotation);
   const humanNotes = notes.filter((n) => !isBloraAnnotation(n));
   const anchoredNotes = humanNotes.filter((n) => typeof n.data.x === "number" && typeof n.data.y === "number");
   positionedMarkersRef.current = [...pins, ...anchoredNotes];
   const looseNotes = humanNotes.filter((n) => typeof n.data.x !== "number" || typeof n.data.y !== "number");
+  const markerStyle = (item: AnnotationItem): CSSProperties => {
+    const host = areaRef.current;
+    const mEl = host?.querySelector<HTMLElement>(".q-material-body");
+    let anchor = item.data.material;
+    if (!anchor && host && mEl && typeof item.data.x === "number" && typeof item.data.y === "number") {
+      const cached = legacyMaterialAnchorsRef.current[item.id];
+      if (cached) {
+        anchor = cached;
+      } else {
+        const hr = host.getBoundingClientRect();
+        const mr = mEl.getBoundingClientRect();
+        if (mr.width && mr.height) {
+          const px = hr.left + item.data.x * hr.width;
+          const py = hr.top + item.data.y * hr.height;
+          if (px >= mr.left && px <= mr.right && py >= mr.top && py <= mr.bottom) {
+            anchor = { x: (px - mr.left) / mr.width, y: py - mr.top + mEl.scrollTop };
+            legacyMaterialAnchorsRef.current[item.id] = anchor;
+          }
+        }
+      }
+    }
+    if (anchor) {
+      if (!host || !mEl) return { display: "none" };
+      const hr = host.getBoundingClientRect();
+      const mr = mEl.getBoundingClientRect();
+      const yInBody = anchor.y - materialScrollTop;
+      if (yInBody < -12 || yInBody > mr.height + 12) return { display: "none" };
+      return {
+        left: `${(mr.left - hr.left + anchor.x * mr.width).toFixed(1)}px`,
+        top: `${(mr.top - hr.top + yInBody).toFixed(1)}px`,
+      };
+    }
+    return {
+      left: `${(item.data.x ?? 0.5) * 100}%`,
+      top: markerTops[item.id] != null ? `${markerTops[item.id]}px` : `${(item.data.y ?? 0.5) * 100}%`,
+    };
+  };
 
   const stemNodes = useMemo(() => highlightTextNodes(q.stem, highlights, "stem"), [q.stem, highlights]);
   const optionNodes = useMemo(() => {
@@ -829,7 +967,13 @@ export function QuestionCard({
       >
         <div className="row between q-head" style={{ marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <span className="pill">{TYPE_LABEL[q.type] ?? q.type}</span>
+            <span className="pill">{q.composition ? "考场作文" : (TYPE_LABEL[q.type] ?? q.type)}</span>
+            {q.composition && (
+              <span className="pill">{q.composition.label} · 满分 {q.composition.maxScore} 分</span>
+            )}
+            {q.type === "essay" && !q.composition && (q.score ?? 0) > 0 && (
+              <span className="pill">满分 {q.score} 分</span>
+            )}
             {q.number && <span className="pill">第 {q.number} 题</span>}
             {q.knowledgePoints.map((k) => <span key={k} className="pill">{k}</span>)}
           </div>
@@ -892,20 +1036,20 @@ export function QuestionCard({
                   lpStateRef.current.suppressClick = false;
                   return;
                 }
-                if (eraseMenuOpen) { setEraseMenuOpen(false); return; }
+                if (eraseMenuOpen) { closeEraseMenu(); return; }
                 if (userInks.length === 0) return;
                 void undoInk();
               }}
             >
               <IconUndo width={14} height={14} /><span>撤销</span>
             </button>
-            {q.type === "essay" && (
+            {q.type === "essay" && q.composition && (
               <Link
                 to={`/essays/new?questionId=${q.id}`}
                 className="btn ghost annot-quick-btn"
-                title="按高考评分细则给分档、圈画批注并对比复评（独立建档不影响本题正确率）"
+                title="按评分细则定档、圈画批注并对比复评"
               >
-                <IconEssay width={14} height={14} /><span>作文精批</span>
+                <IconEssay width={14} height={14} /><span>批改作文</span>
               </Link>
             )}
           </div>
@@ -941,7 +1085,7 @@ export function QuestionCard({
           </div>
         )}
         {(q.type === "fill" || q.type === "essay") && (
-          <HandwritingPad value={value} onChange={onChange} disabled={disabled} variant={q.type} />
+          <HandwritingPad value={value} onChange={onChange} disabled={disabled} variant={q.type} composition={q.composition ?? null} />
         )}
 
         {footer}
@@ -1029,7 +1173,7 @@ export function QuestionCard({
           <button
             key={p.id}
             className="annot-marker pin-marker"
-            style={{ left: `${(p.data.x ?? 0.5) * 100}%`, top: markerTops[p.id] != null ? `${markerTops[p.id]}px` : `${(p.data.y ?? 0.5) * 100}%` }}
+            style={markerStyle(p)}
             title="点击写文字批注"
             onClick={(e) => {
               e.stopPropagation();
@@ -1046,7 +1190,7 @@ export function QuestionCard({
           <button
             key={n.id}
             className={`annot-marker note-marker ${draft?.id === n.id ? "on" : ""}`}
-            style={{ left: `${(n.data.x ?? 0.5) * 100}%`, top: markerTops[n.id] != null ? `${markerTops[n.id]}px` : `${(n.data.y ?? 0.5) * 100}%` }}
+            style={markerStyle(n)}
             title={n.data.text}
             onClick={(e) => {
               e.stopPropagation();
@@ -1070,7 +1214,8 @@ export function QuestionCard({
 
         {eraseMenuOpen && eraseMenuPos && (
           <div
-            className={`annot-bubble-menu${eraseMenuPos.below ? " below" : ""}`}
+            ref={eraseMenuRef}
+            className={`annot-bubble-menu${eraseMenuPos.below ? " below" : ""}${eraseMenuClosing ? " is-leaving" : ""}`}
             role="menu"
             aria-label="批注擦除菜单"
             style={{ left: `${eraseMenuPos.left.toFixed(1)}px`, top: `${eraseMenuPos.top.toFixed(1)}px` }}

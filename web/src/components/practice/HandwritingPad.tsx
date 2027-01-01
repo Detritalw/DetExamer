@@ -411,11 +411,13 @@ export function HandwritingPad({
   onChange,
   disabled = false,
   variant,
+  composition,
 }: {
   value: unknown;
   onChange: (next: InkAnswer) => void;
   disabled?: boolean;
   variant: "fill" | "essay";
+  composition?: { label: string; targetWordCount: number; wordUnit: "字" | "词" } | null;
 }) {
   const ink = normalizeInkValue(value, variant);
   const inkRef = useRef(ink);
@@ -429,7 +431,7 @@ export function HandwritingPad({
   const [history, setHistory] = useState<{ past: InkStroke[][]; future: InkStroke[][] }>({ past: [], future: [] });
   const [fullscreen, setFullscreen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(() =>
-    isInkAnswer(value) ? Boolean(value.text) : typeof value === "string" && value.length > 0,
+    Boolean(composition) || (isInkAnswer(value) ? Boolean(value.text) : typeof value === "string" && value.length > 0),
   );
   const [confirmClear, setConfirmClear] = useState(false);
   const clearTimerRef = useRef<number | null>(null);
@@ -598,26 +600,60 @@ export function HandwritingPad({
   const keyboardBox = keyboardOpen && (
     <div className="ink-pad-keyboard" onPointerDown={(e) => e.stopPropagation()}>
       <div className="ink-pad-keyboard-label muted small">
-        {variant === "fill" ? "键盘输入（多个空用 | 分隔；有手写时可作为补充）" : "键盘输入 / 补充文字（与手写笔迹一起提交）"}
+        {variant === "fill"
+          ? "键盘输入（多个空用 | 分隔；有手写时可作为补充）"
+          : composition
+            ? `键盘输入作文正文（不少于约 ${composition.targetWordCount} ${composition.wordUnit}；与手写笔迹一起提交）`
+            : "键盘输入 / 补充文字（与手写笔迹一起提交）"}
       </div>
       <textarea
-        rows={variant === "fill" ? 2 : 3}
+        rows={variant === "fill" ? 2 : composition ? 8 : 3}
         disabled={disabled}
         value={ink.text ?? ""}
-        placeholder={variant === "fill" ? "输入或补充填空答案…" : "输入或补充解答文字…"}
+        placeholder={
+          variant === "fill"
+            ? "输入或补充填空答案…"
+            : composition
+              ? `在答题纸上写${composition.label}正文（不少于约 ${composition.targetWordCount} ${composition.wordUnit}）…`
+              : "输入或补充解答文字…"
+        }
         onChange={(e) => emitInk({ text: e.target.value })}
         onKeyDown={(e) => e.stopPropagation()}
       />
     </div>
   );
 
+  const compositionWordCount = composition
+    ? (ink.text ?? "").trim()
+      ? composition.wordUnit === "词"
+        ? (ink.text ?? "").trim().split(/\s+/).filter(Boolean).length
+        : (ink.text ?? "").replace(/\s+/g, "").length
+      : 0
+    : 0;
+
   return (
     <div className="ink-answer-pad" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       {!fullscreen && (
         <>
           <div className="ink-pad-head">
-            <span className="ink-pad-title">{disabled ? "我的作答" : variant === "fill" ? "在答题纸上书写答案" : "在答题纸上写出解答过程"}</span>
-            {!disabled && <span className="ink-pad-hint muted small">{variant === "fill" ? "多空请按顺序书写" : "可直接写公式与步骤"}</span>}
+            <span className="ink-pad-title">
+              {disabled
+                ? "我的作答"
+                : variant === "fill"
+                  ? "在答题纸上书写答案"
+                  : composition
+                    ? `在答题纸上写${composition.label}正文`
+                    : "在答题纸上写出解答过程"}
+            </span>
+            {!disabled && (
+              <span className="ink-pad-hint muted small">
+                {variant === "fill"
+                  ? "多空请按顺序书写"
+                  : composition
+                    ? `不少于约 ${composition.targetWordCount} ${composition.wordUnit} · 当前已写 ${compositionWordCount} ${composition.wordUnit}`
+                    : "可直接写公式与步骤"}
+              </span>
+            )}
           </div>
           {toolbar(false)}
           <PaperSurface

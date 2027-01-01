@@ -80,10 +80,10 @@ export function EssaysPage() {
   };
 
   const quickCards = [
-    { mode: "photo", Icon: IconCamera, title: "拍照批改纸质作文", desc: "拍作业纸/试卷作文，先核对转写文字，再按高考标准逐句圈画批注", tag: "推荐" },
-    { mode: "ink", Icon: IconPen, title: "手写笔在线写", desc: "用手写笔或触控直接写草稿，转写确认后交给 Blora 精细批改", tag: "手写原稿" },
-    { mode: "text", Icon: IconKeyboard, title: "打字 / 粘贴作文", desc: "直接输入或粘贴电子稿，无需转写核对，立即进入评分与旁批", tag: "最快速" },
-    { mode: "doc", Icon: IconFiles, title: "导入文档", desc: "支持 .docx / .txt / .md 文件提取正文，核对确认后批改", tag: "文档" },
+    { mode: "photo", Icon: IconCamera, title: "拍照上传", desc: "拍摄或上传作文纸照片，核对转写后批改", tag: "需核对" },
+    { mode: "ink", Icon: IconPen, title: "手写输入", desc: "在手写板上书写草稿，核对转写后批改", tag: "需核对" },
+    { mode: "text", Icon: IconKeyboard, title: "粘贴文本", desc: "输入或粘贴电子稿，直接开始批改", tag: "直接批改" },
+    { mode: "doc", Icon: IconFiles, title: "导入文档", desc: "从 .docx、.txt、.md 文件提取正文", tag: "需核对" },
   ];
 
   return (
@@ -92,7 +92,7 @@ export function EssaysPage() {
         <div>
           <div className="eyebrow">Essays</div>
           <h1>作文批改</h1>
-          <p>按高考评分细则定档给分、在原文上圈画批注，改后提交复评对比每一条建议是否改到位。</p>
+          <p>按评分细则批改、圈画原文并记录每次修改。</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" onClick={() => setRubricsOpen(true)}><IconDocumentText width={16} height={16} />评分细则管理</button>
@@ -117,7 +117,7 @@ export function EssaysPage() {
 
       <div className="row between" style={{ margin: "22px 0 12px" }}>
         <h2 style={{ fontSize: 16, fontWeight: 650 }}>作文档案</h2>
-        <span className="small muted">共 {sessions.length} 篇 · 独立档案不影响做题正确率</span>
+        <span className="small muted">共 {sessions.length} 篇</span>
       </div>
 
       {loading ? (
@@ -126,7 +126,7 @@ export function EssaysPage() {
         <div className="card" style={{ textAlign: "center", padding: "44px 20px" }}>
           <BloraAvatar size={46} />
           <h3 style={{ marginTop: 12, fontSize: 16 }}>还没有批改过作文</h3>
-          <p className="muted small" style={{ marginTop: 8 }}>选择上方任意一种方式提交第一篇作文，或让 Blora Agent 直接帮你批改。</p>
+          <p className="muted small" style={{ marginTop: 8 }}>选择上方一种方式提交第一篇作文。</p>
           <Link to="/essays/new" className="btn primary" style={{ marginTop: 18 }}><IconAdd width={16} height={16} />提交第一篇作文</Link>
         </div>
       ) : (
@@ -302,7 +302,7 @@ function RubricManagerModal({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
 
-              <label style={{ fontSize: 12.5, fontWeight: 600, marginTop: 12, display: "block", color: "var(--text-2)" }}>维度分值配比（可选，填写后小分严格按这些维度给）</label>
+              <label style={{ fontSize: 12.5, fontWeight: 600, marginTop: 12, display: "block", color: "var(--text-2)" }}>维度分值配比（选填）</label>
               <div className="stack" style={{ gap: 6, marginTop: 6 }}>
                 {(editing.dimensions ?? []).map((d, i) => (
                   <div key={i} className="row" style={{ gap: 6 }}>
@@ -333,7 +333,7 @@ function RubricManagerModal({ onClose }: { onClose: () => void }) {
               </div>
 
               <div className="field" style={{ marginTop: 12 }}>
-                <label>评分细则全文（直接粘贴学校评分标准、档次说明与扣分规则）</label>
+                <label>评分细则全文（档次说明与扣分规则）</label>
                 <textarea rows={7} value={editing.promptText ?? ""} onChange={(e) => setEditing({ ...editing, promptText: e.target.value })} placeholder="粘贴细则全文，或按自己的标准描述各档分数区间、扣分项与特别要求…" />
               </div>
               {error && <p className="small" style={{ color: "var(--danger)", marginTop: 8 }}>{error}</p>}
@@ -504,14 +504,13 @@ export function EssayCreatePage() {
         <Link to="/essays" className="small muted" style={{ textDecoration: "none" }}>返回作文列表</Link>
         <div className="eyebrow" style={{ marginTop: 8 }}>New Essay Review</div>
         <h1>新建作文批改</h1>
-        <p>先选好评分细则并填入作文题目要求（审题立意与漏要点核对都依赖它），再提交你的作文。</p>
+        <p>选择评分细则，填写作文题目材料与要求后提交。</p>
       </div>
 
       {questionId && (
         <div className="card essay-linked-banner">
-          <div className="row" style={{ gap: 8, alignItems: "center" }}><IconEssay width={17} height={17} /><strong>已关联题库作文题，自动预填材料与要求</strong></div>
+          <div className="row" style={{ gap: 8, alignItems: "center" }}><IconEssay width={17} height={17} /><strong>已关联题库作文题，已预填材料与要求</strong></div>
           {prefilledQuestion && <p className="small muted" style={{ marginTop: 6 }}>{prefilledQuestion}</p>}
-          <p className="small muted" style={{ marginTop: 4 }}>本次精细批改独立建档，不会改动题库里的作答记录或正确率统计。</p>
         </div>
       )}
 
@@ -580,7 +579,7 @@ export function EssayCreatePage() {
         {mode === "photo" && (
           <div style={{ marginTop: 16 }}>
             <p className="small muted" style={{ lineHeight: 1.65 }}>
-              上传最多 10 张作文纸照片。Blora 只转写你本人写的正文（自动忽略老师已有红笔批语和格子线），转写完先让你核对文字，确认后才评分——避免把转写误认当成你的错别字扣分。
+              最多上传 10 张照片，自动忽略老师批语与格子线，核对转写后评分。
             </p>
             <div className="row" style={{ gap: 10, marginTop: 12, flexWrap: "wrap" }}>
               <button type="button" className="btn primary" onClick={() => cameraRef.current?.click()}><IconCamera width={16} height={16} />直接拍照</button>
@@ -606,7 +605,7 @@ export function EssayCreatePage() {
 
         {mode === "ink" && (
           <div style={{ marginTop: 16 }}>
-            <p className="small muted" style={{ marginBottom: 10, lineHeight: 1.6 }}>在下方手写板上书写作文（可点手写板工具栏加高页面），写完后转写核对再批改。篇幅很长时也可以手写一部分再用键盘补充。</p>
+            <p className="small muted" style={{ marginBottom: 10, lineHeight: 1.6 }}>在下方手写板书写作文，可点工具栏加高页面，转写核对后开始批改。</p>
             <HandwritingPad value={ink} onChange={setInk} variant="essay" />
           </div>
         )}
@@ -623,7 +622,7 @@ export function EssayCreatePage() {
 
         {mode === "doc" && (
           <div style={{ marginTop: 16 }}>
-            <p className="small muted" style={{ lineHeight: 1.65 }}>支持 .docx / .txt / .md 文档。提取文字后会进入确认页供你检查段落，确认无误再开始批改。</p>
+            <p className="small muted" style={{ lineHeight: 1.65 }}>支持 .docx、.txt、.md 文件，提取文字并核对后开始批改。</p>
             <div className="row" style={{ marginTop: 12, gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={() => docRef.current?.click()}><IconFiles width={16} height={16} />{docFile ? "重新选择文档" : "选择作文文档"}</button>
               {docFile && <span className="small">{docFile.name}</span>}
@@ -637,14 +636,14 @@ export function EssayCreatePage() {
         <div className="row between" style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--line)", flexWrap: "wrap", gap: 10 }}>
           <div className="small muted row" style={{ gap: 6, alignItems: "center" }}>
             <BloraAvatar size={18} />
-            <span>评分模型：严格使用你在「设置」中配置的模型</span>
+            <span>评分模型使用「设置」中的文本模型</span>
           </div>
           <div className="row" style={{ gap: 8 }}>
             {mode !== "text" && mode !== "ink" && (
-              <button type="button" className="btn" disabled={submitting} onClick={() => setMode("text")}>改为直接粘贴文本</button>
+              <button type="button" className="btn" disabled={submitting} onClick={() => setMode("text")}>改为粘贴文本</button>
             )}
             <button type="button" className="btn primary" disabled={submitting} onClick={() => void submit()}>
-              {submitting ? "正在提交…" : mode === "text" ? "提交并开始精细批改" : "提交作文并转写核对"}
+              {submitting ? "正在提交…" : mode === "text" ? "提交并批改" : "提交并转写"}
             </button>
           </div>
         </div>

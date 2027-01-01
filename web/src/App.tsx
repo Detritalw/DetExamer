@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Route, useNavigate } from "react-router-dom";
 import { api, clearSessionToken, type StatusResponse, type User } from "./api";
 import { useTheme } from "./theme";
@@ -33,6 +33,8 @@ export default function App() {
   }, [lowPower]);
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const statusRef = useRef<StatusResponse | null>(null);
+  statusRef.current = status;
 
   const refresh = useCallback(async () => {
     try {
@@ -58,6 +60,22 @@ export default function App() {
 
   useEffect(() => {
     refresh();
+    // CrewRouter connection state can change in the background (token refresh,
+    // reconnect, another tab). Re-check periodically and when the tab regains
+    // focus so the UI does not stay on a stale "未连接" banner.
+    const timer = window.setInterval(() => {
+      if (statusRef.current?.user) void refresh();
+    }, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [refresh]);
 
   if (loadError) {

@@ -314,7 +314,7 @@ await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 30
 registerPaperRoutes(app, { db, config, agents: { run: async () => ({ text: "", structured: undefined }), getPendingQuestion: () => null } as never });
 registerPracticeRoutes(app, { db, config, agents: null as never });
 registerPracticeSessionRoutes(app, { db, config, agents: null as never });
-registerMistakeRoutes(app, { db, config, agents: { run: async () => ({ text: "{}", structured: { overview: "", focusPoints: [], errorPatterns: [], studyPlan: [], encouragement: "" } }) } } as never);
+registerMistakeRoutes(app, { db, config, agents: { run: async () => ({ text: "{}", structured: { overview: "", focusPoints: [], errorPatterns: [], studyPlan: [] } }) } } as never);
 registerPhotoCaptureRoutes(app, { db, config }); // use real resolveUpstream + SSE HTTP call against local mock
 await app.ready();
 

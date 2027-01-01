@@ -31,8 +31,10 @@ import {
   getActiveConnection,
   getCrewRouterConfig,
   getDynamicClient,
+  getLatestConnection,
   isAllowedRedirectUri,
   pollDeviceToken,
+  recoverExpiredConnection,
   requestOrigin,
   startDeviceAuthorization,
   normalizeBaseUrl,
@@ -126,7 +128,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Ctx): void {
       version,
       initialized,
       user: user ? publicUser(user) : null,
-      crewrouter: user ? connectionInfo(db, user.id) : null,
+      crewrouter: user ? connectionInfo(db, config, user.id) : null,
       blora: user ? await agents.status(user.id) : null,
     };
   });
@@ -575,7 +577,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get("/api/auth/crewrouter/status", async (req, reply) => {
     const user = me(req);
     if (!user) return reply.code(401).send({ error: "login required" });
-    return connectionInfo(db, user.id);
+    return connectionInfo(db, config, user.id);
   });
 
   app.post("/api/auth/crewrouter/disconnect", async (req, reply) => {
@@ -653,10 +655,11 @@ export function registerRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get("/api/ai/status", async (req, reply) => {
     const user = me(req);
     if (!user) return reply.code(401).send({ error: "login required" });
-    const conn = await getActiveConnection(db, user.id);
+    recoverExpiredConnection(db, config, user.id);
+    const conn = await getLatestConnection(db, user.id);
     return {
       agent: await agents.status(user.id),
-      crewrouterConnected: Boolean(conn),
+      crewrouterConnected: Boolean(conn && conn.status === "active"),
       connectionStatus: conn?.status ?? null,
       devProvider: Boolean(config.devProvider),
       models: getAgentSettings(db),
@@ -754,7 +757,8 @@ export function registerRoutes(app: FastifyInstance, ctx: Ctx): void {
   });
 }
 
-function connectionInfo(db: DB, userId: string) {
+function connectionInfo(db: DB, config: AppConfig, userId: string) {
+  recoverExpiredConnection(db, config, userId);
   const row = db
     .prepare("SELECT * FROM crewrouter_connections WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1")
     .get(userId) as

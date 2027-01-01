@@ -11,6 +11,7 @@ import {
   fetchModelsWithNames,
   getAccessToken,
   getActiveConnection,
+  recoverExpiredConnection,
   type ModelInfo,
 } from "./crewrouter.js";
 import {
@@ -100,9 +101,10 @@ export class BloraWebManager {
     if (now - this.providerCacheFailedAt < 10_000) return this.providerCache?.models ?? null;
     try {
       const connRow = this.db
-        .prepare("SELECT user_id FROM crewrouter_connections WHERE status = 'active' ORDER BY updated_at DESC LIMIT 1")
+        .prepare("SELECT user_id FROM crewrouter_connections WHERE status IN ('active', 'expired') ORDER BY updated_at DESC LIMIT 1")
         .get() as { user_id: string } | undefined;
       if (!connRow) return null;
+      recoverExpiredConnection(this.db, this.config, connRow.user_id);
       const conn = await getActiveConnection(this.db, connRow.user_id);
       if (!conn) return null;
       const token = await getAccessToken(this.db, this.config, conn);
@@ -451,11 +453,12 @@ export class BloraWebManager {
     this.lastError = null;
     // Use the first user who has an active CrewRouter connection (or the first user) for the shared Blora Web UI.
     const connRow = this.db
-      .prepare("SELECT user_id FROM crewrouter_connections WHERE status = 'active' ORDER BY updated_at DESC LIMIT 1")
+      .prepare("SELECT user_id FROM crewrouter_connections WHERE status IN ('active', 'expired') ORDER BY updated_at DESC LIMIT 1")
       .get() as { user_id: string } | undefined;
     const anyUser = this.db.prepare("SELECT id FROM users ORDER BY created_at LIMIT 1").get() as { id: string } | undefined;
     const userId = connRow?.user_id ?? anyUser?.id;
     if (!userId) throw new Error("尚未创建账号");
+    recoverExpiredConnection(this.db, this.config, userId);
     this.mcpUserId = userId;
     if (!this.mcpToken) this.mcpToken = crypto.randomBytes(32).toString("base64url");
     this.writeMcpConfig();

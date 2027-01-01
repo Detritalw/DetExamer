@@ -21,8 +21,8 @@ export function UpdateManager() {
     <div className="update-toast-stack" role="status" aria-live="polite">
       {showWeb && (
         <div className="update-toast card">
-          <div className="update-toast-title">发现新版本 {snap.latestVersion ?? ""}</div>
-          <p className="sub">页面将在空闲时获得最新功能；也可立即刷新生效。未保存的作答请先提交。</p>
+          <div className="update-toast-title">页面有新构建{snap.latestVersion ? `（v${snap.latestVersion}）` : ""}</div>
+          <p className="sub">检测到网页资源已更新（版本号未变时仅为本地重新构建）；可立即刷新生效，未保存的作答请先提交。</p>
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
             <button className="btn primary small" onClick={() => void applyWebRefresh()}>立即刷新</button>
             <button className="btn ghost small" onClick={dismissWebUpdate}>稍后</button>

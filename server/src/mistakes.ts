@@ -60,7 +60,7 @@ const MISTAKE_SCHEMA = {
 const MISTAKE_REPORT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["overview", "focusPoints", "errorPatterns", "studyPlan", "encouragement"],
+  required: ["overview", "focusPoints", "errorPatterns", "studyPlan"],
   properties: {
     overview: { type: "string" },
     focusPoints: {
@@ -91,7 +91,6 @@ const MISTAKE_REPORT_SCHEMA = {
       },
     },
     studyPlan: { type: "array", items: { type: "string" } },
-    encouragement: { type: "string" },
   },
 };
 
@@ -113,7 +112,6 @@ export interface MistakeReport {
   focusPoints: { knowledgePoint: string; mistakeCount: number; advice: string }[];
   errorPatterns: { type: MistakeErrorType; label: string; count: number; advice: string }[];
   studyPlan: string[];
-  encouragement: string;
 }
 
 const chains = new Map<string, Promise<void>>();
@@ -459,7 +457,7 @@ function buildFallbackReport(rows: Array<Record<string, unknown>>, entries: Arra
     .map(([knowledgePoint, mistakeCount]) => ({
       knowledgePoint,
       mistakeCount,
-      advice: `回顾该知识点的核心概念，重做对应的 ${mistakeCount} 道错题并口述解题思路。`,
+      advice: `重做这 ${mistakeCount} 道错题，并写出完整思路。`,
     }));
   const errorPatterns = [...et.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -467,7 +465,7 @@ function buildFallbackReport(rows: Array<Record<string, unknown>>, entries: Arra
       type,
       label: ERROR_TYPE_LABEL[type],
       count,
-      advice: "结合错题回顾与自测，避免同类错误再次出现。",
+      advice: "",
     }));
   const unmastered = entries.filter((e) => !e.mastered).length;
   return {
@@ -475,11 +473,9 @@ function buildFallbackReport(rows: Array<Record<string, unknown>>, entries: Arra
     focusPoints,
     errorPatterns,
     studyPlan: [
-      "先按知识点分组重做未掌握的错题，写出完整思路后再对照正确解法。",
-      "针对错误最集中的知识点，找 2–3 道同类题进行刻意练习。",
-      "隔天不看答案复述错因与关键提醒，做一次间隔复习。",
+      "按知识点分组重做未掌握的错题，写出完整思路后对照正确解法。",
+      "隔天不看答案复述错因，再做一次同类题。",
     ],
-    encouragement: "每弄懂一道错题，就少一个考场上的隐患，继续保持。",
   };
 }
 
@@ -526,7 +522,6 @@ function normalizeReport(raw: unknown, fallback: MistakeReport): MistakeReport {
     focusPoints: focusPoints.length ? focusPoints : fallback.focusPoints,
     errorPatterns: errorPatterns.length ? errorPatterns : fallback.errorPatterns,
     studyPlan: studyPlan.length ? studyPlan : fallback.studyPlan,
-    encouragement: str(p.encouragement) || fallback.encouragement,
   };
 }
 
@@ -577,12 +572,11 @@ async function generateReport(ctx: Ctx, userId: string): Promise<void> {
 ${listText}
 
 整理要求：
-1. overview：2–3 句总体诊断，指出最突出的薄弱环节与进步点，基于上面的数据，不要编造。
+1. overview：2–3 句总体诊断，只写有数据支撑的结论，不要编造。
 2. focusPoints：2–4 个最需要优先攻克的知识点/主题；每项含 knowledgePoint、mistakeCount（整数）、advice（具体怎么补）。
 3. errorPatterns：归纳主要错误模式；每项含 type（枚举：concept / calculation / misread / memory / method / careless / other）、label（中文短标签）、count（整数）、advice（针对性改进方法）。
 4. studyPlan：3–5 条具体可执行的复习步骤，按优先级排序，优先处理待巩固（未掌握）的错题。
-5. encouragement：一句简短、真诚的鼓励。
-6. 全部使用中文，语气直接、具体。只输出符合 JSON Schema 的结构。如果可用工具里有 structured_output，请调用它提交；否则直接输出一个 JSON 对象，不要输出其他内容。`;
+5. 全部使用中文，措辞平实。只输出符合 JSON Schema 的结构。如果可用工具里有 structured_output，请调用它提交；否则直接输出一个 JSON 对象，不要输出其他内容。`;
   let raw: unknown = null;
   try {
     const result = await agents.run(userId, prompt, {

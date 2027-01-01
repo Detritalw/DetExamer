@@ -7,6 +7,7 @@
  * `normalizeTimePlan`, which guarantees the strict total invariant even if the
  * model returns imprecise numbers.
  */
+import { compositionSpec, examCompositionKind } from "./composition.js";
 
 /** Standard Gaokao subject durations (minutes), including legacy 文综/理综. */
 export const GAOKAO_SUBJECT_MINUTES: Record<string, number> = {
@@ -82,7 +83,7 @@ export interface TimePlanQuestionInput {
   score: number | null;
   difficulty: number | null;
   stem: string;
-  material: string | null;
+  material?: string | null;
   materialGroup: string | null;
 }
 
@@ -98,7 +99,7 @@ const TYPE_WEIGHT: Record<string, number> = {
  * Deterministic fallback weights based on question type, score, difficulty and
  * reading length. Shared material length is split across its material group.
  */
-export function heuristicQuestionWeights(questions: TimePlanQuestionInput[]): number[] {
+export function heuristicQuestionWeights(questions: TimePlanQuestionInput[], subject?: string | null): number[] {
   const groupSizes = new Map<string, number>();
   for (const q of questions) {
     if (q.materialGroup) groupSizes.set(q.materialGroup, (groupSizes.get(q.materialGroup) ?? 0) + 1);
@@ -106,6 +107,12 @@ export function heuristicQuestionWeights(questions: TimePlanQuestionInput[]): nu
   const scores = questions.map((q) => q.score).filter((s): s is number => typeof s === "number" && s > 0);
   const avgScore = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
   return questions.map((q) => {
+    const kind = examCompositionKind(q, subject);
+    if (kind) {
+      // Benchmark weight of a full exam essay relative to a 1-unit question.
+      const spec = compositionSpec(kind, q);
+      return Math.max(0.1, (spec.targetTimeSec / 150)); // ~200s essay per 1.3min MCQ unit
+    }
     const base = TYPE_WEIGHT[q.type] ?? 1;
     let scoreFactor = 1;
     if (avgScore > 0 && typeof q.score === "number" && q.score > 0) {
@@ -152,6 +159,8 @@ export function estimateExamDurationMin(questions: TimePlanQuestionInput[], subj
     if (standard) return standard;
   }
   const minutes = questions.reduce((sum, q) => {
+    const kind = examCompositionKind(q, subject);
+    if (kind) return sum + compositionSpec(kind, q).targetTimeSec / 60;
     if (q.type === "essay") return sum + (q.score && q.score >= 12 ? 12 : 9);
     if (q.type === "fill") return sum + 4;
     if (q.type === "multiple") return sum + 3;

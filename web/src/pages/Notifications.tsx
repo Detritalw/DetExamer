@@ -193,7 +193,7 @@ export function NotificationsPage() {
               )}
               {crInfo?.connected && !crInfo.error && !crInfo.barkConfigured && (
                 <div className="small muted" style={{ marginBottom: 10, lineHeight: 1.6 }}>
-                  已连接 CrewRouter，但你在 CrewRouter 的「通知设置」里还未开启 Bark 推送或未填写 Server Key。请先在 CrewRouter 控制台开启 Bark，再回来测试。
+                  CrewRouter 的 Bark 推送未就绪，请在 CrewRouter「通知设置」中开启并填写 Server Key。
                 </div>
               )}
               {crInfo?.connected && crInfo.barkConfigured && (

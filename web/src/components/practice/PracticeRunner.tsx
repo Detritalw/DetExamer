@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { api, authHeaders, withBasePath } from "../../api";
 import { useConfirm } from "../ui";
@@ -12,6 +13,7 @@ import { AgentPanel } from "./AgentPanel";
 import { AnswerSheet } from "./AnswerSheet";
 import { AttemptSummary } from "./AttemptSummary";
 import { FocusBar } from "./FocusBar";
+import { useIsNarrow, useBodyScrollLock } from "../../layout";
 import { BloraPageLoader } from "../BloraLoader";
 import {
   answerText,
@@ -64,6 +66,16 @@ export function PracticeRunner({
   const [notice, setNotice] = useState<string | null>(null);
   const [agentOpen, setAgentOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const narrow = useIsNarrow();
+  useBodyScrollLock(narrow && agentOpen);
+  useEffect(() => {
+    if (!narrow || !agentOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAgentOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [narrow, agentOpen]);
   const sheetBtnRef = useRef<HTMLButtonElement | null>(null);
   const [agentWidth, setAgentWidth] = useState<number | null>(() => {
     try { const v = Number(localStorage.getItem("detexam_agent_w")); return v >= 260 && v <= 560 ? v : null; } catch { return null; }
@@ -475,6 +487,8 @@ export function PracticeRunner({
               pastStudentAnswer: r.pastStudentAnswer ?? null,
               explanation: r.explanation,
               answerStatus: r.answerStatus,
+              scoreEarned: r.scoreEarned ?? null,
+              scoreMax: r.scoreMax ?? null,
             },
           },
         };
@@ -486,13 +500,19 @@ export function PracticeRunner({
     }
   }
 
-  async function regrade(qid: string, selfGrade: string) {
+  async function regrade(qid: string, selfGrade: string, compositionScore?: number) {
     const s = sessionRef.current;
     if (!s) return;
     const ans = answersRef.current[qid];
     await api(`/api/attempts/${s.attemptId}/responses/${qid}`, {
       method: "POST",
-      body: JSON.stringify({ answer: ans, confidence: confidenceRef.current[qid] ?? null, selfGrade, forceGrade: true }),
+      body: JSON.stringify({
+        answer: ans,
+        confidence: confidenceRef.current[qid] ?? null,
+        selfGrade,
+        ...(compositionScore !== undefined ? { compositionScore } : {}),
+        forceGrade: true,
+      }),
     }).catch(() => {});
     await loadSession();
   }
@@ -525,8 +545,8 @@ export function PracticeRunner({
     const ok = await confirm({
       title: s.examMode ? "确认交卷" : "完成本次练习",
       message: unanswered > 0
-        ? `还有 ${unanswered} 题未作答或未提交，确定现在${s.examMode ? "交卷统一判分" : "完成练习并查看小结"}吗？`
-        : `确定现在${s.examMode ? "交卷（客观题立即判分，主观题由 Blora 评估）" : "完成练习并查看小结"}吗？`,
+        ? `还有 ${unanswered} 题未作答，确定现在${s.examMode ? "交卷" : "完成练习"}吗？`
+        : `确定现在${s.examMode ? "交卷" : "完成练习"}吗？`,
       confirmText: s.examMode ? "交卷" : "完成练习",
     });
     if (!ok) return;
@@ -764,7 +784,7 @@ export function PracticeRunner({
 
       <div
         className={`focus-stage ${agentOpen ? "with-agent" : ""}`}
-        style={(agentOpen && agentWidth ? { "--agent-w": `${agentWidth}px` } : undefined) as CSSProperties | undefined}
+        style={(agentOpen && agentWidth && !narrow ? { "--agent-w": `${agentWidth}px` } : undefined) as CSSProperties | undefined}
       >
         {sheetOpen && (
           <AnswerSheet
@@ -872,18 +892,28 @@ export function PracticeRunner({
               <div className="focus-result">
                 <div className="row between" style={{ gap: 8, flexWrap: "wrap" }}>
                   <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                    <strong className={done.isCorrect === 1 ? "ok-text" : done.isCorrect === 0 ? "err-text" : ""}>
-                      {done.isCorrect === 1
-                        ? "回答正确"
-                        : done.isCorrect === 0
-                          ? done.selfGrade === "partial" ? "部分正确" : "回答错误"
-                          : "待自评"}
-                    </strong>
+                    {q.composition ? (
+                      <strong className={done.isCorrect === 1 ? "ok-text" : done.isCorrect === 0 ? "err-text" : ""}>
+                        {done.gradedBy === "pending"
+                          ? "Blora 评分中…"
+                          : done.scoreEarned != null
+                            ? `得分 ${done.scoreEarned} / ${done.scoreMax ?? q.composition.maxScore} 分`
+                            : "待评分"}
+                      </strong>
+                    ) : (
+                      <strong className={done.isCorrect === 1 ? "ok-text" : done.isCorrect === 0 ? "err-text" : ""}>
+                        {done.isCorrect === 1
+                          ? "回答正确"
+                          : done.isCorrect === 0
+                            ? done.selfGrade === "partial" ? "部分正确" : "回答错误"
+                            : "待自评"}
+                      </strong>
+                    )}
                     {done.gradedBy === "ai" && <span className="pill">Blora 评估</span>}
                     {(done.gradedBy === "self" || done.gradedBy === "rule") && (q.type === "fill" || q.type === "essay") && (
                       <span className="pill">{done.gradedBy === "self" ? "人工修正" : "规则判分"}</span>
                     )}
-                    {done.answerStatus && done.answerStatus !== "confirmed" && (
+                    {done.answerStatus && done.answerStatus !== "confirmed" && !q.composition && (
                       <span className="pill warn">答案来源：{done.answerStatus === "ai-derived" ? "AI 推导，请核对" : "待确认"}</span>
                     )}
                   </div>
@@ -894,7 +924,7 @@ export function PracticeRunner({
                 </div>
                 {done.aiFeedback && (
                   <>
-                    <div className="focus-answer-label" style={{ marginTop: 12 }}>Blora 评估意见</div>
+                    <div className="focus-answer-label" style={{ marginTop: 12 }}>{q.composition ? "Blora 评分意见" : "Blora 评估意见"}</div>
                     <Markdown text={done.aiFeedback} className="md-inline" />
                   </>
                 )}
@@ -904,9 +934,13 @@ export function PracticeRunner({
                     <strong>{done.pastStudentAnswer}</strong>
                   </div>
                 )}
-                <div className="focus-answer-label" style={{ marginTop: 12 }}>正确答案</div>
-                <div className="focus-answer">{answerText(done.officialAnswer) || "（未提供）"}</div>
-                {done.gradingError && <div className="notice err" style={{ marginTop: 10 }}>{done.gradingError}（可在下方手动自评）</div>}
+                {!q.composition && (
+                  <>
+                    <div className="focus-answer-label" style={{ marginTop: 12 }}>正确答案</div>
+                    <div className="focus-answer">{answerText(done.officialAnswer) || "（未提供）"}</div>
+                  </>
+                )}
+                {done.gradingError && <div className="notice err" style={{ marginTop: 10 }}>{done.gradingError}（可在下方手动评分）</div>}
                 {isInkAnswer(done.answer ?? answers[q.id]) ? (
                   <div style={{ marginTop: 10 }}>
                     <div className="small muted" style={{ marginBottom: 6 }}>你的作答</div>
@@ -916,21 +950,42 @@ export function PracticeRunner({
                   <div className="small muted" style={{ marginTop: 8 }}>你的作答：{answerText(done.answer ?? answers[q.id]) || "（未作答）"}</div>
                 )}
                 {done.explanation && <p style={{ marginTop: 10, whiteSpace: "pre-wrap" }}><span className="muted">解析：</span>{done.explanation}</p>}
-                {(q.type === "essay" || q.type === "fill") && (
-                  <div className="row" style={{ marginTop: 12, flexWrap: "wrap", gap: 6 }}>
-                    <span className="small muted">{done.gradedBy === "ai" ? "人工修正" : "自评"}</span>
-                    {[["correct", "正确"], ["partial", "部分正确"], ["wrong", "错误"]].map(([k, v]) => (
-                      <button
-                        key={k}
-                        className={`pick-chip ${done.selfGrade === k && done.gradedBy === "self" ? "on" : ""}`}
-                        onClick={() => regrade(q.id, k)}
-                      >
-                        {v}
-                      </button>
-                    ))}
+                {q.composition ? (
+                  <div className="row" style={{ marginTop: 12, flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                    <span className="small muted">手动改分</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={q.composition.maxScore}
+                      step={0.5}
+                      defaultValue={done.scoreEarned ?? ""}
+                      aria-label="作文得分"
+                      style={{ width: 76, height: 32, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line-strong)", background: "var(--field)" }}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        const v = Number((e.target as HTMLInputElement).value);
+                        if (Number.isFinite(v)) void regrade(q.id, "self", Math.max(0, Math.min(q.composition!.maxScore, v)));
+                      }}
+                    />
+                    <span className="small muted">/ {q.composition.maxScore} 分（回车确认）</span>
                   </div>
+                ) : (
+                  (q.type === "essay" || q.type === "fill") && (
+                    <div className="row" style={{ marginTop: 12, flexWrap: "wrap", gap: 6 }}>
+                      <span className="small muted">{done.gradedBy === "ai" ? "人工修正" : "自评"}</span>
+                      {[["correct", "正确"], ["partial", "部分正确"], ["wrong", "错误"]].map(([k, v]) => (
+                        <button
+                          key={k}
+                          className={`pick-chip ${done.selfGrade === k && done.gradedBy === "self" ? "on" : ""}`}
+                          onClick={() => regrade(q.id, k)}
+                        >
+                          {v}
+                        </button>
+                      ))}
+                    </div>
+                  )
                 )}
-                {done.isCorrect === 0 && (
+                {done.isCorrect === 0 && !q.composition && (
                   <div className="row" style={{ marginTop: 12, flexWrap: "wrap", gap: 6 }}>
                     <span className="small muted">错因</span>
                     {[["concept", "概念不清"], ["calc", "计算失误"], ["misread", "审题错误"], ["memory", "记忆缺口"]].map(([k, v]) => (
@@ -946,31 +1001,48 @@ export function PracticeRunner({
           </div>
         </div>
 
-        {agentOpen && (
-          <aside className="focus-agent">
-            <div
-              className="agent-resizer"
-              role="separator"
-              aria-orientation="vertical"
-              title="左右拖动调整 Blora 面板宽度，双击恢复自动宽度"
-              onPointerDown={onAgentResizeDown}
-              onPointerMove={onAgentResizeMove}
-              onPointerUp={onAgentResizeUp}
-              onPointerCancel={onAgentResizeUp}
-              onDoubleClick={onAgentResizeReset}
-            />
-            <AgentPanel
-              q={q}
-              submitted={Boolean(done)}
-              autoExplainKey={autoExplainKey}
-              disableExplain={session.examMode && !session.finished}
-              attemptId={session.attemptId}
-              onClose={() => setAgentOpen(false)}
-              onAnnotationsChanged={() => setAnnotationsVersion((v) => v + 1)}
-              onLiveAnnotation={(ev) => setLiveAnnotationEvents((prev) => [...prev.slice(-39), { ...ev, seq: ++liveAnnotationSeq.current }])}
-            />
-          </aside>
-        )}
+        {agentOpen && (() => {
+          const panel = (
+            <aside
+              className="focus-agent"
+              role={narrow ? "dialog" : undefined}
+              aria-modal={narrow ? true : undefined}
+              aria-label="Blora 助手"
+            >
+              {!narrow && (
+                <div
+                  className="agent-resizer"
+                  role="separator"
+                  aria-orientation="vertical"
+                  title="左右拖动调整 Blora 面板宽度，双击恢复自动宽度"
+                  onPointerDown={onAgentResizeDown}
+                  onPointerMove={onAgentResizeMove}
+                  onPointerUp={onAgentResizeUp}
+                  onPointerCancel={onAgentResizeUp}
+                  onDoubleClick={onAgentResizeReset}
+                />
+              )}
+              <AgentPanel
+                q={q}
+                submitted={Boolean(done)}
+                autoExplainKey={autoExplainKey}
+                disableExplain={session.examMode && !session.finished}
+                attemptId={session.attemptId}
+                onClose={() => setAgentOpen(false)}
+                onAnnotationsChanged={() => setAnnotationsVersion((v) => v + 1)}
+                onLiveAnnotation={(ev) => setLiveAnnotationEvents((prev) => [...prev.slice(-39), { ...ev, seq: ++liveAnnotationSeq.current }])}
+              />
+            </aside>
+          );
+          if (!narrow) return panel;
+          return createPortal(
+            <>
+              <div className="focus-agent-backdrop" onClick={() => setAgentOpen(false)} aria-hidden="true" />
+              {panel}
+            </>,
+            document.body,
+          );
+        })()}
       </div>
     </div>
   );

@@ -49,19 +49,21 @@ export function AttemptSummary({
     [session],
   );
   const total = session.questions.length;
+  const objectiveQs = session.questions.filter((q) => !q.composition);
   const answeredCount = session.questions.filter((q) => !isUnansweredValue(session.responses[q.id]?.answer)).length;
-  const correctCount = session.questions.filter((q) => session.responses[q.id]?.isCorrect === 1).length;
-  const wrongCount = session.questions.filter((q) => session.responses[q.id]?.isCorrect === 0).length;
+  const correctCount = objectiveQs.filter((q) => session.responses[q.id]?.isCorrect === 1).length;
+  const wrongCount = objectiveQs.filter((q) => session.responses[q.id]?.isCorrect === 0).length;
   const judgedCount = correctCount + wrongCount;
   const accuracy = judgedCount ? Math.round((correctCount / judgedCount) * 100) : null;
   const wrongIds = session.questions
     .filter((q) => {
+      if (q.composition) return false;
       const r = session.responses[q.id];
       return !r || r.isCorrect !== 1;
     })
     .map((q) => q.id);
 
-  async function regrade(qid: string, selfGrade: string, current: SessionResponse | undefined) {
+  async function regrade(qid: string, selfGrade: string, current: SessionResponse | undefined, compositionScore?: number) {
     setBusyIds((s) => new Set(s).add(qid));
     try {
       await api(`/api/attempts/${session.attemptId}/responses/${qid}`, {
@@ -70,6 +72,7 @@ export function AttemptSummary({
           answer: current?.answer ?? null,
           confidence: current?.confidence ?? null,
           selfGrade,
+          ...(compositionScore !== undefined ? { compositionScore } : {}),
           errorCause: current?.errorCause ?? null,
           forceGrade: true,
         }),
@@ -108,6 +111,9 @@ export function AttemptSummary({
             <div className="small muted" style={{ marginTop: 4 }}>用时 {formatElapsed(session.elapsedSec)} · 共 {total} 题</div>
           </div>
           <div className="summary-numbers">
+            {session.scoreTotals ? (
+              <div className="summary-num"><strong>{session.scoreTotals.earned} / {session.scoreTotals.max}</strong><span>卷面得分</span></div>
+            ) : null}
             <div className="summary-num"><strong>{accuracy != null ? `${accuracy}%` : "—"}</strong><span>正确率</span></div>
             <div className="summary-num"><strong className="ok-text">{correctCount}</strong><span>答对</span></div>
             <div className="summary-num"><strong className="err-text">{wrongCount}</strong><span>答错</span></div>
@@ -153,15 +159,17 @@ export function AttemptSummary({
           const view = resToView(r);
           const open = expanded.has(q.id);
           const isPending = view?.gradedBy === "pending";
-          const verdictLabel = isPending
-            ? "Blora 评估中"
-            : !view
-              ? "未作答"
-              : view.isCorrect === 1
-                ? "正确"
-                : view.isCorrect === 0
-                  ? (view.selfGrade === "partial" ? "部分正确" : "错误")
-                  : "待自评";
+          const verdictLabel = r?.gradedBy === "pending"
+            ? (q.composition ? "Blora 评分中" : "Blora 评估中")
+            : q.composition
+              ? (r?.scoreEarned != null ? `得分 ${r.scoreEarned}/${r.scoreMax ?? q.composition.maxScore}` : "未作答")
+              : !view
+                ? "未作答"
+                : view.isCorrect === 1
+                  ? "正确"
+                  : view.isCorrect === 0
+                    ? (view.selfGrade === "partial" ? "部分正确" : "错误")
+                    : "待自评";
           const verdictTone = isPending || !view || view.isCorrect == null ? "" : view.isCorrect === 1 ? "ok" : "err";
           return (
             <div key={q.id} className="wb-card summary-row">
@@ -175,7 +183,8 @@ export function AttemptSummary({
               }}>
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                   <span className={`pill ${verdictTone}`}>{verdictLabel}</span>
-                  <span className="pill">{TYPE_LABEL[q.type] ?? q.type}</span>
+                  <span className="pill">{q.composition ? "考场作文" : (TYPE_LABEL[q.type] ?? q.type)}</span>
+                  {q.composition && q.number && <span className="small muted">第 {q.number} 题 · 满分 {q.composition.maxScore} 分</span>}
                   <span className="small muted">第 {q.number ?? idx + 1} 题</span>
                   {q.knowledgePoints.slice(0, 3).map((k) => <span key={k} className="pill">{k}</span>)}
                 </div>
@@ -201,35 +210,69 @@ export function AttemptSummary({
                     </div>
                   )}
                   <div className="small" style={{ marginTop: 4 }}>
-                    <span className="muted">正确答案：</span><strong>{answerText(view?.officialAnswer) || "（未提供）"}</strong>
-                    {view?.answerStatus && view.answerStatus !== "confirmed" && (
-                      <span className="pill warn" style={{ marginLeft: 8 }}>{view.answerStatus === "ai-derived" ? "AI 推导" : "待确认"}</span>
+                    {q.composition ? (
+                      <span>
+                        <span className="muted">作文评分：</span>
+                        <strong>
+                          {r?.scoreEarned != null ? `${r.scoreEarned} / ${r.scoreMax ?? q.composition.maxScore} 分` : "待评分"}
+                        </strong>
+                        <span className="muted">（按{q.composition.label}满分折算）</span>
+                      </span>
+                    ) : (
+                      <>
+                        <span className="muted">正确答案：</span><strong>{answerText(view?.officialAnswer) || "（未提供）"}</strong>
+                        {view?.answerStatus && view.answerStatus !== "confirmed" && (
+                          <span className="pill warn" style={{ marginLeft: 8 }}>{view.answerStatus === "ai-derived" ? "AI 推导" : "待确认"}</span>
+                        )}
+                      </>
                     )}
                   </div>
                   {view?.aiFeedback && (
                     <div style={{ marginTop: 10 }}>
-                      <div className="small muted">Blora 评估意见</div>
+                      <div className="small muted">{q.composition ? "Blora 评分意见" : "Blora 评估意见"}</div>
                       <Markdown text={view.aiFeedback} className="md-inline" />
                     </div>
                   )}
                   {view?.explanation && <div className="small" style={{ marginTop: 8, whiteSpace: "pre-wrap" }}><span className="muted">解析：</span>{view.explanation}</div>}
                   <div className="row" style={{ marginTop: 12, flexWrap: "wrap", gap: 6 }}>
-                    {(q.type === "essay" || q.type === "fill" || view?.isCorrect != null) && (
+                    {q.composition ? (
                       <>
-                        <span className="small muted">自评</span>
-                        {[["correct", "正确"], ["partial", "部分正确"], ["wrong", "错误"]].map(([k, v]) => (
-                          <button
-                            key={k}
-                            className={`pick-chip ${view?.selfGrade === k && view.gradedBy === "self" ? "on" : ""}`}
-                            disabled={busyIds.has(q.id)}
-                            onClick={() => regrade(q.id, k, r)}
-                          >
-                            {v}
-                          </button>
-                        ))}
+                        <span className="small muted">手动改分</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={q.composition.maxScore}
+                          step={0.5}
+                          defaultValue={r?.scoreEarned ?? ""}
+                          aria-label="作文得分"
+                          disabled={busyIds.has(q.id)}
+                          style={{ width: 76, height: 32, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line-strong)", background: "var(--field)" }}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter") return;
+                            const v = Number((e.target as HTMLInputElement).value);
+                            if (Number.isFinite(v)) void regrade(q.id, "self", r, Math.max(0, Math.min(q.composition!.maxScore, v)));
+                          }}
+                        />
+                        <span className="small muted">/ {q.composition.maxScore} 分（回车确认）</span>
                       </>
+                    ) : (
+                      (q.type === "essay" || q.type === "fill" || view?.isCorrect != null) && (
+                        <>
+                          <span className="small muted">自评</span>
+                          {[["correct", "正确"], ["partial", "部分正确"], ["wrong", "错误"]].map(([k, v]) => (
+                            <button
+                              key={k}
+                              className={`pick-chip ${view?.selfGrade === k && view.gradedBy === "self" ? "on" : ""}`}
+                              disabled={busyIds.has(q.id)}
+                              onClick={() => regrade(q.id, k, r)}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                        </>
+                      )
                     )}
-                    {view?.isCorrect === 0 && (
+                    {view?.isCorrect === 0 && !q.composition && (
                       <span className="row" style={{ gap: 6, marginLeft: 8, flexWrap: "wrap" }}>
                         <span className="small muted">错因</span>
                         {[["concept", "概念不清"], ["calc", "计算失误"], ["misread", "审题错误"], ["memory", "记忆缺口"]].map(([k, v]) => (

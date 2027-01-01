@@ -353,7 +353,7 @@ export function ImportBatchPanel({
   }
 
   async function reassess() {
-    if (dirty && !(await confirm({ title: "重新智能评估", message: "重新评估会覆盖当前未保存的分组调整，确定继续吗？", confirmText: "重新评估" }))) return;
+    if (dirty && !(await confirm({ title: "重新评估分组", message: "重新评估会覆盖当前未保存的分组调整，确定继续吗？", confirmText: "重新评估" }))) return;
     setBusyAction("assess");
     setActionErrors([]);
     setNotice(null);
@@ -364,7 +364,7 @@ export function ImportBatchPanel({
       setDirty(false);
       await load(true);
     } catch (e) {
-      setActionErrors([e instanceof Error ? e.message : "启动智能评估失败"]);
+      setActionErrors([e instanceof Error ? e.message : "启动评估失败"]);
     } finally {
       setBusyAction(null);
     }
@@ -590,7 +590,7 @@ export function ImportBatchPanel({
         <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
           {detail && detail.status !== "assessing" && (draftGroups.length > 0 || detail.assessError) && (
             <button className="btn" onClick={() => void reassess()} disabled={busyAction !== null}>
-              <IconRetry width={15} height={15} />重新智能评估
+              <IconRetry width={15} height={15} />重新评估
             </button>
           )}
           {failedCount > 0 && (
@@ -599,7 +599,7 @@ export function ImportBatchPanel({
             </button>
           )}
           {onClose && <button className="btn ghost" onClick={onClose} disabled={busyAction !== null}>收起</button>}
-          <button className="btn ghost" onClick={() => void discardBatch()} disabled={busyAction !== null} title="清理批次记录与未导入暂存文件（不影响已生成试卷）">
+          <button className="btn ghost" onClick={() => void discardBatch()} disabled={busyAction !== null} title="清理批次记录与未导入的暂存文件">
             <IconTrash width={15} height={15} />清理批次
           </button>
         </div>
@@ -618,7 +618,7 @@ export function ImportBatchPanel({
                 type="button"
                 className={`btn small-btn${copiedAssessError ? " primary" : ""}`}
                 onClick={() => void copyAssessError()}
-                title="复制完整错误内容（含批次 ID、模型、错误详情与模型原始输出）"
+                title="复制完整错误详情"
               >
                 {copiedAssessError ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
                 <span>{copiedAssessError ? "已复制" : "复制完整错误"}</span>
@@ -628,7 +628,7 @@ export function ImportBatchPanel({
                 className="btn primary small-btn"
                 onClick={() => void reassess()}
                 disabled={busyAction !== null || detail.status === "assessing"}
-                title="使用全新会话和加强后的提示词重新执行 AI 分组"
+                title="重新尝试 AI 分组"
               >
                 <IconRetry width={14} height={14} />
                 <span>重试 AI 分组</span>
@@ -636,7 +636,7 @@ export function ImportBatchPanel({
             </div>
           </div>
           <div className="small" style={{ marginBottom: 6 }}>
-            {detail.assessError.split("\n")[0]} 下方为完整诊断信息（可直接滚动查看，或点击「复制完整错误」反馈问题）：
+            完整诊断信息如下，可复制后反馈问题：
           </div>
           <pre className="assess-error-pre">{detail.assessError}</pre>
         </div>
@@ -662,8 +662,8 @@ export function ImportBatchPanel({
             <div className="import-assessing-banner">
               <div className="blora-mini-spinner" aria-hidden="true" />
               <div>
-                <strong>Blora 正在读取文件样本、识别题目与答案角色并划分试卷套数…</strong>
-                <div className="small muted" style={{ marginTop: 4 }}>文件已安全保存在本地暂存区，评估完成后可预览和修改分组。</div>
+                <strong>Blora 正在分析文件样本并划分试卷分组…</strong>
+                <div className="small muted" style={{ marginTop: 4 }}>评估完成后可预览并修改分组。</div>
               </div>
             </div>
           )}
@@ -673,14 +673,14 @@ export function ImportBatchPanel({
               {draftGroups.length === 0 && detail.committedGroups.length === 0 && (
                 <div className="small muted" style={{ padding: "14px 4px" }}>
                   {draftUnassigned.length > 0
-                    ? "当前没有已分好的组。可在下方「未分组文件」勾选文件归为一组或各自成卷，也可以点击「重新智能评估」。"
+                    ? "当前没有已分好的组。可在下方「未分组文件」勾选文件归为一组或各自成卷，也可以点击「重新评估」。"
                     : "暂无可导入的分组文件。点击下方按钮查看被跳过的文件原因。"}
                 </div>
               )}
 
               {draftGroups.length > 0 && (
                 <div className="import-section-head small muted">
-                  拖动文件可在组间调整归属；未分好组或把握低的项目可先调整后导入。未分组的文件不会被导入。
+                  拖动文件可在组间调整归属。
                 </div>
               )}
 

@@ -206,7 +206,7 @@ export async function generatePlanForUser(
   ]
     .filter(Boolean)
     .join("\n");
-  const prompt = `你是 DetExam 的学习规划助手 Blora。请根据下面的学情摘要，按照间隔重复、交错练习、刻意练习（优先薄弱知识点和错误原因）与元认知校准的原则，为今天生成一份可执行的学习计划。
+  const prompt = `你是 DetExam 的学习规划助手 Blora。请根据下面的学情摘要，为今天生成一份可执行的学习计划。
 
 学情摘要：
 ${summaryText}

@@ -16,6 +16,7 @@ import {
   normalizeTimePlan,
   type TimePlanQuestionInput,
 } from "./time-plan.js";
+import { applyCompositionBudgets, compositionSpec, examCompositionKind } from "./composition.js";
 import {
   ANSWER_ITEMS_SCHEMA,
   ANSWER_MATCH_SCHEMA,
@@ -411,24 +412,34 @@ export async function planQuestionTimes(
   runNonce: string,
   model?: string,
 ): Promise<{ examDurationMin: number; timesSec: number[]; source: string; note: string | null }> {
-  const weights = heuristicQuestionWeights(questions.map((q) => ({ ...q })));
+  const weights = heuristicQuestionWeights(questions.map((q) => ({ ...q })), effectiveSubject);
+  const applyEssayBudgets = (ts: number[], minutes: number) =>
+    applyCompositionBudgets(questions, ts, minutes * 60, effectiveSubject);
   const fallback = (note: string | null = null) => ({
     examDurationMin: durationInfo.minutes,
-    timesSec: normalizeTimePlan(weights, durationInfo.minutes * 60),
+    timesSec: applyEssayBudgets(normalizeTimePlan(weights, durationInfo.minutes * 60), durationInfo.minutes),
     source: durationInfo.source,
     note,
   });
-  const compact = questions.map((q, index) => ({
-    index,
-    number: q.number,
-    type: q.type,
-    score: q.score,
-    difficulty: q.difficulty,
-    materialGroup: q.materialGroup,
-    materialChars: q.material?.length ?? 0,
-    stemPreview: q.stem.trim().replace(/\s+/g, " ").slice(0, 100),
-    suggestedTimeSec: q.suggestedTimeSec ?? null,
-  }));
+  const compact = questions.map((q, index) => {
+    const cKind = examCompositionKind(q, effectiveSubject);
+    const cSpec = cKind ? compositionSpec(cKind, q) : null;
+    return {
+      index,
+      number: q.number,
+      type: q.type,
+      role: cSpec ? `考场作文·${cSpec.label}` : q.type === "essay" ? "解答/简答" : null,
+      score: q.score,
+      fullScore: cSpec?.maxScore ?? q.score ?? null,
+      targetWordCount: cSpec ? `${cSpec.targetWordCount}${cSpec.wordUnit}` : null,
+      benchmarkTimeSec: cSpec?.targetTimeSec ?? null,
+      difficulty: q.difficulty,
+      materialGroup: q.materialGroup,
+      materialChars: q.material?.length ?? 0,
+      stemPreview: q.stem.trim().replace(/\s+/g, " ").slice(0, 100),
+      suggestedTimeSec: q.suggestedTimeSec ?? null,
+    };
+  });
   const prompt = `你是严谨的考试时间规划助手。请为下面这份试卷的每一道题规划建议做题时间（秒），必须严格以整卷考试时长为约束。
 
 【考试时长】
@@ -449,7 +460,7 @@ ${JSON.stringify(compact)}
 1. 先为每道题给出合理的 suggestedTimeSec（整数秒），综合考虑：题型、分值、难度、题干与材料阅读量（同一 materialGroup 共享材料阅读时间，应分摊到组内各题）、书写/计算量。
 2. 必须预留整卷检查/涂卡时间（通常占总时长 5%–10%），并分摊到各题的建议用时中；全卷各题 suggestedTimeSec 之和必须严格等于 examDurationMin × 60 秒。
 3. 单题最短不少于 15 秒，最长不超过整卷时长的 40%。
-4. 区分度：小题快、大题慢；客观题通常 30–180 秒，主观大题按分值/书写量可达数分钟到十几分钟。
+4. 区分度：小题快、大题慢；客观题通常 30–180 秒，主观解答/简答题按分值与书写量可达数分钟到十几分钟。role 标为「考场作文」的题目是正式考试写作大题（benchmarkTimeSec 为高考参考用时：语文作文约 50 分钟、英语应用文约 15 分钟、读后续写约 30 分钟），必须给足写作、审题与构思时间，不能把作文用时压到十几分钟以内，也不要给普通简答题分配作文级时长。
 5. 只输出 JSON：{"examDurationMin": 整数分钟, "items": [{"index": 0, "suggestedTimeSec": 整数秒}, ...]}，不要输出其它字段或解释。`;
 
   try {
@@ -502,7 +513,7 @@ ${JSON.stringify(compact)}
       // Blend model suggestion with deterministic weight to soften extreme outliers.
       return modelW != null ? modelW * 0.75 + weights[i] * blendScale * 0.25 : weights[i] * blendScale;
     });
-    const timesSec = normalizeTimePlan(blended, examDurationMin * 60);
+    const timesSec = applyEssayBudgets(normalizeTimePlan(blended, examDurationMin * 60), examDurationMin);
     const coverage = byIndex.size === questions.length ? null : `Blora 时间规划仅覆盖 ${byIndex.size}/${questions.length} 题，其余题按题型/分值自动补齐`;
     return { examDurationMin, timesSec, source, note: coverage };
   } catch (e) {

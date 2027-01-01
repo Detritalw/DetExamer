@@ -247,8 +247,8 @@ export function EssayDetailPage() {
       setRevisionText(r.suggestedText || review.essayText);
       setRevisionNote(
         r.appliedIds.length
-          ? `已把 ${r.appliedIds.length} 处客观修改建议（错字/语法/标点/用词）合成进下方草稿。请继续手动修改立意与结构，再提交为第 ${(data?.versions.length ?? 0) + 1} 版复评。`
-          : `这份草稿暂未应用替换（原稿没有可自动替换的错字/语法项）。请结合立意、内容旁批手动修改后提交复评。`,
+          ? `已应用 ${r.appliedIds.length} 处文字修改，可继续修改立意与结构后提交第 ${(data?.versions.length ?? 0) + 1} 版。`
+          : `未自动替换原文，请结合旁批手动修改后提交复评。`,
       );
       setRevisionOpen(true);
     } catch (e) {
@@ -261,7 +261,7 @@ export function EssayDetailPage() {
   const openManualRevision = () => {
     if (!review) return;
     setRevisionText(review.essayText);
-    setRevisionNote(`在当前第 ${review.versionNo} 版正文基础上修改。提交后将生成第 ${(data?.versions.length ?? 0) + 1} 版，并自动与上一版逐条核对批注修改状态。`);
+    setRevisionNote(`基于第 ${review.versionNo} 版修改，提交后生成第 ${(data?.versions.length ?? 0) + 1} 版并核对上一版批注。`);
     setRevisionOpen(true);
   };
 
@@ -348,7 +348,7 @@ export function EssayDetailPage() {
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           {review.status === "ready" && (
             <>
-              <button className={`btn${review.inMistakes ? " is-active" : ""}`} disabled={actionBusy} onClick={() => void toggleMistakes()} title="手动把这篇作文加入或移出错题本，不影响做题正确率">
+              <button className={`btn${review.inMistakes ? " is-active" : ""}`} disabled={actionBusy} onClick={() => void toggleMistakes()} title="加入或移出错题本">
                 <IconBookmark width={15} height={15} />{review.inMistakes ? "已加入错题本" : "加入错题本复习"}
               </button>
               <button className="btn" disabled={actionBusy} onClick={() => void openGenerateDraft()}>
@@ -408,7 +408,7 @@ export function EssayDetailPage() {
         <div className="card" style={{ marginTop: 16, textAlign: "center", padding: "36px 20px" }}>
           <BloraAvatar size={52} />
           <h3 style={{ marginTop: 14, fontSize: 16 }}>正在辨认作文原文</h3>
-          <p className="small muted" style={{ marginTop: 6 }}>转写完成后会停下来等你核对文字，不会直接拿识别稿扣分。</p>
+          <p className="small muted" style={{ marginTop: 6 }}>完成后请先核对原文再批改。</p>
           <div style={{ maxWidth: 520, margin: "18px auto 0" }}><ParseActivity status="parsing" activity={review.activity} variant="banner" /></div>
           {review.files.length > 0 && (
             <div className="essay-photo-grid" style={{ marginTop: 20, justifyContent: "center" }}>
@@ -424,8 +424,8 @@ export function EssayDetailPage() {
           <div className="row" style={{ gap: 14, alignItems: "center" }}>
             <BloraAvatar size={46} />
             <div>
-              <h3 style={{ fontSize: 16 }}>Blora 正在按评分细则精细批改第 {review.versionNo} 版</h3>
-              <p className="small muted" style={{ marginTop: 4 }}>完成后自动展示总分档位、原文圈画旁批、片段升格对照与版本对比。</p>
+              <h3 style={{ fontSize: 16 }}>Blora 正在批改第 {review.versionNo} 版</h3>
+              <p className="small muted" style={{ marginTop: 4 }}>完成后展示总分档位、原文旁批、片段修改与版本对比。</p>
             </div>
           </div>
           <div style={{ marginTop: 18 }}><ParseActivity status="parsing" activity={review.activity} variant="banner" /></div>
@@ -468,10 +468,10 @@ export function EssayDetailPage() {
         <div className="card" style={{ marginTop: 16 }}>
           <div className="row" style={{ gap: 8, alignItems: "center" }}>
             <BloraAvatar size={22} />
-            <h3 style={{ fontSize: 16 }}>批改前，请先核对作文原文</h3>
+            <h3 style={{ fontSize: 16 }}>请核对作文原文</h3>
           </div>
           <p className="small muted" style={{ marginTop: 6, lineHeight: 1.6 }}>
-            下面文字来自转写/文档提取。请先对照原图把识别错的字改正确再点开始批改——这样错别字扣分才不会冤枉你。
+            对照原图检查文字，确认后开始批改。
           </p>
           <div className="essay-draft-grid" style={{ marginTop: 16 }}>
             <div>
@@ -510,7 +510,7 @@ export function EssayDetailPage() {
           </details>
           <div className="row" style={{ justifyContent: "flex-end", marginTop: 18, gap: 10 }}>
             <button className="btn primary" disabled={actionBusy} onClick={() => void startDraftGrading()}>
-              {actionBusy ? "正在启动批改…" : "确认原文无误，开始精细批改"}
+              {actionBusy ? "正在启动批改…" : "确认无误，开始批改"}
             </button>
           </div>
         </div>
@@ -653,7 +653,7 @@ export function EssayDetailPage() {
               <div className="card essay-score-hero">
                 <BloraAvatar size={44} />
                 <div style={{ flex: 1, minWidth: 200 }}>
-                  <div className="small muted">Blora 综合评定（后端按维度与扣分严格重算）</div>
+                  <div className="small muted">总分</div>
                   <div className="row" style={{ alignItems: "baseline", gap: 12, marginTop: 4, flexWrap: "wrap" }}>
                     <span className="essay-big-score">{fmtScore(review.totalScore)}</span>
                     <span className="muted" style={{ fontSize: 16 }}>/ {review.maxScore ?? data.session.maxScore} 分</span>
@@ -747,7 +747,7 @@ export function EssayDetailPage() {
                         </div>
                         {d.detail && <p className="small muted" style={{ marginTop: 4 }}>{d.detail}</p>}
                         {d.needsConfirm && (
-                          <p className="small" style={{ marginTop: 6, color: "#b45309" }}>提示：原文来自拍照/手写转写，下面个别「错字」可能是识别误认。请核对，取消勾选后系统会立即重算扣分和总分。</p>
+                          <p className="small" style={{ marginTop: 6, color: "#b45309" }}>拍照或手写转写可能有误，取消勾选后会重算扣分和总分。</p>
                         )}
                         {d.typoItems && d.typoItems.length > 0 && (
                           <div className="stack" style={{ gap: 6, marginTop: 8 }}>
@@ -791,9 +791,6 @@ export function EssayDetailPage() {
 
           {tab === "polish" && (
             <div className="stack" style={{ marginTop: 12, gap: 14 }}>
-              <div className="card small muted" style={{ padding: "12px 16px" }}>
-                Blora 只挑选最值得打磨的片段做对照示范，讲解修改手法，不整篇代写范文——保证文章还是你自己的。
-              </div>
               {review.polishExamples.length === 0 ? (
                 <div className="card muted" style={{ padding: 28, textAlign: "center" }}>本次没有生成片段升格对照。</div>
               ) : review.polishExamples.map((p, i) => (
@@ -839,13 +836,13 @@ export function EssayDetailPage() {
                 <div className="card" style={{ textAlign: "center", padding: "34px 20px" }}>
                   <IconCompare width={28} height={28} style={{ color: "var(--accent)" }} />
                   <h3 style={{ marginTop: 10, fontSize: 15 }}>完成一次修改复评后即可对比</h3>
-                  <p className="small muted" style={{ marginTop: 6 }}>点击右上角「提交新版本复评」，系统会对比分数涨跌，并逐条核对上一版每条批注是否改到位。</p>
+                  <p className="small muted" style={{ marginTop: 6 }}>提交新版本后对比分数，并核对上一版批注的修改情况。</p>
                   <button className="btn primary" style={{ marginTop: 16 }} onClick={openManualRevision}><IconPen width={15} height={15} />提交新版本复评</button>
                 </div>
               ) : (
                 <>
                   <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 2 }}>
-                    <button className={`btn ghost${compareMode === "chain" ? " primary" : ""}`} onClick={() => setCompareMode("chain")}>直接上一版对比（含批注核对）</button>
+                    <button className={`btn ghost${compareMode === "chain" ? " primary" : ""}`} onClick={() => setCompareMode("chain")}>与上一版对比（含批注核对）</button>
                     <button className={`btn ghost${compareMode === "cross" ? " primary" : ""}`} onClick={() => setCompareMode("cross")}>任选两版对比分数维度</button>
                   </div>
 

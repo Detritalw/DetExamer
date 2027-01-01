@@ -28,9 +28,9 @@ import {
 } from "./essay-rubric.js";
 
 /**
- * 作文批改引擎：拍照/手写转写、按高考或自定义细则精细批改、quote 锚点落库、
+ * 作文批改引擎：拍照/手写转写、按高考或自定义细则批改、quote 锚点落库、
  * 改后二次复评对比、手动加入/移出错题本。
- * 模型严格只读取用户配置：转写 visionModel || textModel，批改 textModel。
+ * 模型读取用户配置：转写 visionModel || textModel，批改 textModel。
  */
 
 export type EssayPurpose = "transcribe" | "grade";
@@ -331,7 +331,7 @@ export function buildEssayGradePrompt(input: GradePromptInput): string {
     : [];
 
   return [
-    `你是一位经验丰富的高考阅卷教师，现在为一名学生的${session.subject || "语文/英语"}作文做精细批改。请严格依据下方评分细则与要求给出客观、细致、鼓励性的评价与可直接定位的旁批。`,
+    `你是一位经验丰富的高考阅卷教师，现在批改一名学生的${session.subject || "语文/英语"}作文。请严格依据下方评分细则与要求，给出客观、具体、可直接定位的旁批。`,
     "",
     "【所用评分细则】",
     session.rubric_text || "按高考通用标准评分",
@@ -354,7 +354,7 @@ export function buildEssayGradePrompt(input: GradePromptInput): string {
   "dimensions": [{ "key": "对应维度key", "label": "维度名", "score": 数字, "maxScore": 数字, "comment": "该维度一句具体点评" }],
   "deductions": [{ "type": "short_length|typo_deduction|missing_title|custom", "label": "扣分项名称", "points": 扣分数值, "detail": "扣分依据说明", "typoItems": [{ "wrong": "错字", "right": "正确字", "count": 出现次数 }] }],
   "themeAnalysis": { "materialCore": "材料核心立意/话题或题目要点", "bestAngle": "最佳立意角度或写作思路", "studentAngle": "学生本文实际立意/情节概括", "fitLevel": "切题|基本切题|偏题|跑题（英语写要点覆盖情况）", "advice": "审题立意或内容方向调整建议" },
-  "summary": "全文总评（3-5句，先肯定亮点，再指出最核心的提升方向，语气真诚具体）",
+  "summary": "全文总评（2-4句，概括最关键的问题与修改优先级；有具体亮点时简要提及，无亮点直接写问题，不使用鼓励套话）",
   "topSuggestions": ["最优先做的改进建议1（具体可操作）", "建议2", "建议3"],
   "annotations": [
     { "kind": "typo|grammar|punctuation|wording|content|structure|highlight", "paragraphIndex": 0, "quote": "逐字摘自正文的片段", "prefix": "紧邻前文（可空）", "suffix": "紧邻后文（可空）", "scope": "span|paragraph|global", "severity": "major|minor", "title": "简短标题（不超过12字）", "comment": "具体指出问题原因或亮点所在，用中文写给同学看（英语语法问题也用中文解释）", "replacement": "有明确改法时给替换后的片段（只替换 quote 范围），立意/结构建议或表扬留空字符串" }
@@ -369,11 +369,12 @@ export function buildEssayGradePrompt(input: GradePromptInput): string {
     `1. 批注 kind 只能取：${ANNOTATION_KINDS.join(" / ")}。typo=错别字或英文拼写错误（quote 只圈错字本身或错词，replacement 写正确字词）；grammar=语病或语法错误；punctuation=标点错误；wording=用词/句式可优化；content=立意/内容要点/论据问题；structure=段落结构/逻辑衔接问题；highlight=写得精彩值得表扬的句子。`,
     "2. 定位铁律：quote 必须从学生正文中一字不差地复制（不要增删改字、不要加省略号、不要自己拼句），长度控制在 3-60 字；paragraphIndex 是正文按换行分段后的 0 起序号（第一段为 0）。前后文 prefix/suffix 也逐字照抄 quote 紧邻的前后文字。后端会用 quote 自己查找位置，你绝对不要输出 start/end 数字。",
     "3. 具体句子层面的批注 scope 用 'span' 并必须给 quote；针对整段的建议给 quote 为空字符串、scope='paragraph'、paragraphIndex 指向该段；全文整体建议给 scope='global'、quote=''。",
-    "4. 数量适度：有效圈画批注一般 8-24 条（作文很短可少些），其中 highlight 亮点 1-4 条（真有亮点才给，不要硬夸），兼顾指出问题与肯定亮点，按原文出现顺序排列。",
-    "5. polishExamples 给 5-8 处重点片段升格对照（只挑最值得改的好句苗子，说明手法，绝不要输出整篇改写范文）。英语作文 revised 写英文句子、reason 用中文解释；语文用中文。",
+    "4. 批注数量按问题密度决定，一般 8-24 条（作文很短可少些）；highlight 0-3 条，确有亮点才写，不设下限，不硬夸，按原文出现顺序排列。",
+    "5. polishExamples 给 5-8 处重点片段升格对照（只挑有提升空间的句子，说明改法，不输出整篇改写范文）。英语作文 revised 写英文句子、reason 用中文解释；语文用中文。",
     "6. deductions 只列确有依据的扣分：short_length 字数不足、missing_title 缺标题、typo_deduction 错别字（列全 typoItems，后端会按每3个错1分规则重算并允许用户核对剔除）、其他明确扣分 custom。没有扣分时返回空数组 []。",
     "7. 所有维度 score 必须在 0 到该维度 maxScore 之间，不要超过细则满分。",
-    ...(input.retryError ? [`8. 上次输出解析失败：${input.retryError}，请务必严格按上述 JSON 结构完整输出且闭合所有括号。`] : []),
+    "8. 评语措辞平实，禁用空泛套话；每条意见必须落到原文词句或具体修改动作。",
+    ...(input.retryError ? [`9. 上次输出解析失败：${input.retryError}，请按上述 JSON 结构完整输出并闭合所有括号。`] : []),
     ...prevBlock,
   ].filter((line) => line !== "" || true).join("\n");
 }
@@ -786,7 +787,7 @@ function syncMistakeQuestionContent(db: DB, session: EssaySessionRow, review: Es
   if (!q) return null;
   const now = nowIso();
   const explanation = [
-    `作文精细批改 · 第 ${review.version_no} 版`,
+    `作文批改 · 第 ${review.version_no} 版`,
     review.total_score !== null ? `得分：${review.total_score} / ${session.max_score}（${review.band || "未定档"}）` : "",
     review.summary ? `总评：${review.summary}` : "",
     `打开「作文」页查看逐句圈画批注与历次版本对比。`,

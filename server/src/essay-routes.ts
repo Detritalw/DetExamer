@@ -655,7 +655,7 @@ export function registerEssayRoutes(
     return reply.send(fs.createReadStream(fp));
   });
 
-  // 题库作文题预填数据（供内嵌「作文精细批改」入口跳转预填题目材料与要求）
+  // 题库作文题预填数据（供内嵌「批改作文」入口跳转预填题目材料与要求）
   app.get("/api/essay-question-prefill/:questionId", async (req, reply) => {
     const u = requireUser(db, req);
     if (!u) return reply.code(401).send({ error: "login required" });

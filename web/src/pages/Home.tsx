@@ -132,8 +132,8 @@ export function HomePage({ user, crewrouter }: { user: User; crewrouter: Connect
   if (isNew) {
     const steps = [
       { title: "连接 CrewRouter", desc: "登录后即可使用 Blora AI 解析与批改。", done: connected, cta: "去连接", to: "/settings" },
-      { title: "上传试卷或拍照导入", desc: "拖入文件即可，自动解析完成就能直接做题。", done: dash.papers > 0, cta: "去上传", to: "/library" },
-      { title: "开始做题", desc: "做错的题会自动进入错题本，之后一键重做。", done: dash.answered > 0, cta: "去做题", to: "/practice" },
+      { title: "上传试卷或拍照导入", desc: "拖入文件自动解析，完成后即可做题。", done: dash.papers > 0, cta: "去上传", to: "/library" },
+      { title: "开始做题", desc: "做错的题自动进入错题本。", done: dash.answered > 0, cta: "去做题", to: "/practice" },
     ];
     const current = steps.findIndex((s) => !s.done);
     return (
@@ -178,7 +178,7 @@ export function HomePage({ user, crewrouter }: { user: User; crewrouter: Connect
       return {
         tag: "现在该做的第一件事",
         title: `复习 ${dash.dueReviews} 道到期题目`,
-        desc: "趁热打铁，几分钟就能完成一轮。",
+        desc: "完成这组约需几分钟。",
         cta: `开始复习（${dash.dueReviews} 题）`,
         run: () => navigate("/practice?review=1"),
       };
@@ -188,7 +188,7 @@ export function HomePage({ user, crewrouter }: { user: User; crewrouter: Connect
       return {
         tag: "今日计划 · 下一步",
         title: nextItem.title,
-        desc: nextItem.detail || (isMistake ? "直接开始重做错题。" : "点下方按钮直接进入做题。"),
+        desc: nextItem.detail || (isMistake ? "重做错题。" : "练习当前计划项。"),
         cta: isMistake ? "重做错题" : "开始这一项",
         run: () => runPlanItem(nextItem),
       };
@@ -197,15 +197,15 @@ export function HomePage({ user, crewrouter }: { user: User; crewrouter: Connect
       return {
         tag: "今日建议",
         title: `把 ${dash.mistakesPending} 道错题再过一遍`,
-        desc: "今日计划已完成，趁状态好巩固一下错题。",
+        desc: "今日计划已完成。",
         cta: "开始错题重做",
         run: () => void startSession({ source: { kind: "mistakes", limit: 10 } }),
       };
     }
     return {
       tag: "今日建议",
-      title: dash.totalQuestions > 0 ? "抽 10 道题保持手感" : "挑一份试卷开始练习",
-      desc: dash.totalQuestions > 0 ? "今天还没有安排，随机练一组很轻松。" : "试卷解析完成后即可直接开始。",
+      title: dash.totalQuestions > 0 ? "随机练习 10 题" : "挑一份试卷练习",
+      desc: dash.totalQuestions > 0 ? "随机抽取题库中的 10 道题。" : "试卷解析完成后即可开始练习。",
       cta: dash.totalQuestions > 0 ? "随机练 10 题" : "去试卷库",
       run: () => {
         if (dash.totalQuestions > 0) void startSession({ source: { kind: "random", limit: 10 } });

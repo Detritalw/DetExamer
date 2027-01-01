@@ -746,20 +746,6 @@
   .editor-subject-input { width: 100%; max-width: 100%; height: 38px; }
   .editor-workspace { gap: 12px; }
   .editor-filter-bar { padding: 12px; }
-  .editor-source.narrow,
-  .editor-side-panel.narrow {
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    top: auto;
-    bottom: calc(8px + var(--safe-bottom));
-    width: auto;
-    max-height: 68dvh;
-    overflow: auto;
-    border-radius: 24px;
-    z-index: 90;
-    animation: mobile-sheet-up .42s var(--m-ease-spring) both;
-  }
   .editor-source-frame { height: 48dvh; min-height: 280px; }
   .editor-source-img,
   .editor-source-text { max-height: 48dvh; }

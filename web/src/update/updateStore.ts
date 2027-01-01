@@ -80,8 +80,12 @@ let snapshot: UpdateSnapshot = {
 };
 
 const listeners = new Set<Listener>();
+declare const __DETEXAM_BUILD_ID__: string | undefined;
+
+const loadedBuildId: string | null = typeof __DETEXAM_BUILD_ID__ === "string" ? __DETEXAM_BUILD_ID__ : null;
 let started = false;
-let webBuildId: string | null = null;
+// Baseline is the build ID compiled into the loaded bundle, not the first poll response.
+let webBuildId: string | null = loadedBuildId;
 let lastUserActivity = Date.now();
 let pendingUpdate: { downloadAndInstall: (onEvent?: (e: { event: string; data: Record<string, number> }) => void) => Promise<void>; close?: () => Promise<void> } | null = null;
 let pollingServerTimer: ReturnType<typeof setInterval> | null = null;
@@ -147,7 +151,7 @@ async function invokeDesktopCmd<T>(cmd: string, args: Record<string, unknown>): 
 
 export function dismissWebUpdate() {
   if (snapshot.webBuildPending) safeLocalSet(LS_DISMISSED_WEB, snapshot.webBuildPending);
-  patch({ webBuildPending: null, state: snapshot.isDesktop ? snapshot.state : "idle" });
+  patch({ webBuildPending: null, state: snapshot.state === "web-new" && !snapshot.isDesktop ? "idle" : snapshot.state });
 }
 
 export async function applyWebRefresh() {
@@ -158,14 +162,21 @@ async function checkWebBuild() {
   try {
     const res = await fetch(withBasePath("/version.json"), { cache: "no-store" });
     if (!res.ok) return;
+    if (!(res.headers.get("content-type") ?? "").includes("json")) return;
     const data = (await res.json()) as { buildId?: string; version?: string };
     if (!data.buildId) return;
     if (!webBuildId) {
-      // If server current build differs from initially loaded document buildId, also detect.
       webBuildId = data.buildId;
       return;
     }
-    if (data.buildId !== webBuildId && data.buildId !== snapshot.webBuildPending) {
+    if (data.buildId === webBuildId) {
+      if (snapshot.webBuildPending) {
+        patch({ webBuildPending: null, state: snapshot.state === "web-new" && !snapshot.isDesktop ? "idle" : snapshot.state });
+      }
+      return;
+    }
+    if (data.buildId === safeLocalGet(LS_DISMISSED_WEB)) return;
+    if (data.buildId !== snapshot.webBuildPending) {
       patch({
         webBuildPending: data.buildId,
         latestVersion: data.version ?? snapshot.latestVersion,

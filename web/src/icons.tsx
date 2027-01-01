@@ -33,6 +33,9 @@ import {
   Pen24Regular,
   Cursor24Regular,
   Search24Regular,
+  ZoomIn24Regular,
+  ZoomOut24Regular,
+  ArrowFit24Regular,
   Settings24Regular,
   SignOut24Regular,
   Folder24Regular,
@@ -88,6 +91,9 @@ export const IconPaintBrush = sized(PaintBrush24Regular);
 export const IconCursor = sized(Cursor24Regular);
 export const IconUndo = sized(ArrowUndo24Regular);
 export const IconSearch = sized(Search24Regular);
+export const IconZoomIn = sized(ZoomIn24Regular);
+export const IconZoomOut = sized(ZoomOut24Regular);
+export const IconFitView = sized(ArrowFit24Regular);
 export const IconNotebook = sized(Notebook24Regular);
 export const IconGrid = sized(Grid24Regular);
 export const IconList = sized(List24Regular);

@@ -4,10 +4,12 @@ import type { DB } from "./db.js";
 import { getSetting, setSetting } from "./db.js";
 import { decrypt, encrypt, pkceChallenge, randomToken } from "./crypto.js";
 import {
+  bloraCrewRouterConfigPath,
   removeBloraCrewRouterConfig,
   syncConnectionFromBloraFile,
   writeBloraCrewRouterConfig,
 } from "./blora-crewrouter.js";
+import { withCrewRouterLock } from "./crewrouter-lock.js";
 
 export interface CrewRouterConfig {
   baseUrl: string;
@@ -514,6 +516,7 @@ export function saveConnection(
   return saved;
 }
 
+
 const inflightRefresh = new Map<string, Promise<ConnectionRow>>();
 
 export async function getActiveConnection(db: DB, userId: string): Promise<ConnectionRow | null> {
@@ -526,14 +529,52 @@ export async function getActiveConnection(db: DB, userId: string): Promise<Conne
   );
 }
 
+/**
+ * Latest connection for a user in any state. Used to recover a connection that
+ * was previously marked expired when the refresh chain can prove it is alive
+ * again (e.g. Blora refreshed the shared token file).
+ */
+export async function getLatestConnection(db: DB, userId: string): Promise<ConnectionRow | null> {
+  return (
+    (db
+      .prepare("SELECT * FROM crewrouter_connections WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1")
+      .get(userId) as ConnectionRow | undefined) ?? null
+  );
+}
+
 export async function refreshConnection(db: DB, config: AppConfig, connectionId: string): Promise<ConnectionRow> {
   const key = connectionId;
   const existing = inflightRefresh.get(key);
   if (existing) return existing;
-  const promise = doRefresh(db, config, connectionId).finally(() => inflightRefresh.delete(key));
+  const promise = withCrewRouterLock(
+    bloraCrewRouterConfigPath(config) + ".lock",
+    () => doRefresh(db, config, connectionId),
+  ).finally(() => inflightRefresh.delete(key));
   inflightRefresh.set(key, promise);
   return promise;
 }
+
+/**
+ * CrewRouter only answers with a definitive credential failure as HTTP 400
+ * `invalid_grant` (revoked, expired or replayed refresh token). Any other
+ * error — timeouts, 5xx from the gateway, aborted sockets — is transient and
+ * must keep the connection usable so the next request can retry.
+ */
+function isDefinitiveRefreshFailure(status: number, body: string): boolean {
+  if (status === 400) {
+    try {
+      const data = JSON.parse(body) as { error?: unknown };
+      return data.error === "invalid_grant" || data.error === "unauthorized_client";
+    } catch {
+      return true;
+    }
+  }
+  return status === 401;
+}
+
+class RefreshCooldownError extends Error {}
+const transientRefreshFailures = new Map<string, { at: number; message: string }>();
+const TRANSIENT_RETRY_MS = 15_000;
 
 async function doRefresh(db: DB, config: AppConfig, connectionId: string): Promise<ConnectionRow> {
   const initial = db.prepare("SELECT * FROM crewrouter_connections WHERE id = ?").get(connectionId) as
@@ -541,12 +582,28 @@ async function doRefresh(db: DB, config: AppConfig, connectionId: string): Promi
     | undefined;
   if (!initial) throw new Error("connection not found");
   if (initial.status !== "active") throw new Error("connection is not active");
-  // Blora Agent shares this OAuth chain through its config file; adopt newer tokens first.
-  const row = syncConnectionFromBloraFile(db, config, initial);
-  if (row.access_token_enc !== initial.access_token_enc) {
-    const expiresAt = new Date(row.access_expires_at).getTime();
-    if (expiresAt - Date.now() >= 120_000) return row;
+
+  // Re-read inside the lock: another caller (or Blora Agent) may have rotated
+  // the single-use refresh token while we were waiting for it.
+  const latest = db.prepare("SELECT * FROM crewrouter_connections WHERE id = ?").get(connectionId) as
+    | ConnectionRow
+    | undefined;
+  if (!latest || latest.status !== "active") throw new Error("connection is not active");
+  const synced = syncConnectionFromBloraFile(db, config, latest);
+  if (synced.access_token_enc !== latest.access_token_enc) {
+    const expiresAt = new Date(synced.access_expires_at).getTime();
+    if (expiresAt - Date.now() >= 120_000) {
+      transientRefreshFailures.delete(connectionId);
+      return synced;
+    }
   }
+  const row = synced;
+
+  const cooldown = transientRefreshFailures.get(connectionId);
+  if (cooldown && Date.now() - cooldown.at < TRANSIENT_RETRY_MS) {
+    throw new RefreshCooldownError(cooldown.message);
+  }
+
   if (!row.refresh_token_enc) {
     markExpired(db, connectionId, config);
     throw new Error("connection has no refresh token");
@@ -566,10 +623,17 @@ async function doRefresh(db: DB, config: AppConfig, connectionId: string): Promi
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
-    throw new Error(`token refresh failed: ${err instanceof Error ? err.message : String(err)}`);
+    const message = `token refresh failed: ${err instanceof Error ? err.message : String(err)}`;
+    transientRefreshFailures.set(connectionId, { at: Date.now(), message });
+    throw new Error(message);
   }
   const text = await res.text();
   if (!res.ok) {
+    if (!isDefinitiveRefreshFailure(res.status, text)) {
+      const message = `token refresh temporarily unavailable (${res.status})`;
+      transientRefreshFailures.set(connectionId, { at: Date.now(), message });
+      throw new Error(message);
+    }
     // invalid_grant / revoked: the refresh chain is dead. Never reuse an old refresh token.
     markExpired(db, connectionId, config);
     throw new Error(`token refresh rejected (${res.status})`);
@@ -579,6 +643,7 @@ async function doRefresh(db: DB, config: AppConfig, connectionId: string): Promi
     markExpired(db, connectionId, config);
     throw new Error("token refresh returned no access_token");
   }
+  transientRefreshFailures.delete(connectionId);
   const now = new Date();
   const accessExpires = new Date(now.getTime() + (tokens.expires_in ?? 900) * 1000).toISOString();
   const refreshExpires = tokens.refresh_token
@@ -598,6 +663,7 @@ async function doRefresh(db: DB, config: AppConfig, connectionId: string): Promi
   );
   const updated = db.prepare("SELECT * FROM crewrouter_connections WHERE id = ?").get(connectionId) as ConnectionRow;
   try {
+    // Already inside the refresh lock — write the shared Blora file directly.
     writeBloraCrewRouterConfig(config, updated);
   } catch {
     // best-effort
@@ -610,7 +676,12 @@ function markExpired(db: DB, connectionId: string, config?: AppConfig): void {
     new Date().toISOString(),
     connectionId,
   );
-  if (config) removeBloraCrewRouterConfig(config);
+  // Only drop Blora's copy when no other connection is active for any user;
+  // the file is shared by the Blora Web process.
+  const remaining = db
+    .prepare("SELECT COUNT(*) AS n FROM crewrouter_connections WHERE status = 'active'")
+    .get() as { n: number };
+  if (config && remaining.n === 0) removeBloraCrewRouterConfig(config);
 }
 
 export async function getAccessToken(db: DB, config: AppConfig, connection: ConnectionRow): Promise<string> {
@@ -622,6 +693,29 @@ export async function getAccessToken(db: DB, config: AppConfig, connection: Conn
     return decrypt(fresh.access_token_enc, config.masterKey);
   }
   return decrypt(current.access_token_enc, config.masterKey);
+}
+
+/**
+ * Recover a connection marked expired if the shared Blora token file proves
+ * the OAuth chain is still alive (e.g. a transient 5xx during an earlier
+ * refresh incorrectly expired it, or Blora rotated it successfully).
+ */
+export function recoverExpiredConnection(db: DB, config: AppConfig, userId: string): ConnectionRow | null {
+  const latest = db
+    .prepare("SELECT * FROM crewrouter_connections WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1")
+    .get(userId) as ConnectionRow | undefined;
+  if (!latest || latest.status === "active") return latest ?? null;
+  const file = syncConnectionFromBloraFile(db, config, { ...latest, status: "active" });
+  if (file.access_token_enc === latest.access_token_enc) return latest;
+  const expiresAt = new Date(file.access_expires_at).getTime();
+  if (expiresAt <= Date.now()) return latest;
+  if (latest.refresh_expires_at && new Date(latest.refresh_expires_at).getTime() <= Date.now()) return latest;
+  db.prepare("UPDATE crewrouter_connections SET status = 'active', updated_at = ? WHERE id = ?").run(
+    new Date().toISOString(),
+    latest.id,
+  );
+  transientRefreshFailures.delete(latest.id);
+  return db.prepare("SELECT * FROM crewrouter_connections WHERE id = ?").get(latest.id) as ConnectionRow;
 }
 
 export async function fetchModels(

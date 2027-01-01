@@ -3,6 +3,15 @@ export interface OptionItem {
   text: string;
 }
 
+export interface CompositionInfo {
+  kind: "chinese" | "english_practical" | "english_continuation";
+  label: string;
+  maxScore: number;
+  targetWordCount: number;
+  wordUnit: "字" | "词";
+  targetTimeSec: number;
+}
+
 export interface Question {
   id: string;
   paperId?: string;
@@ -17,6 +26,7 @@ export interface Question {
   difficulty: number | null;
   score?: number | null;
   suggestedTimeSec?: number | null;
+  composition?: CompositionInfo | null;
 }
 
 export interface SessionResponse {
@@ -35,6 +45,8 @@ export interface SessionResponse {
   pastStudentAnswer?: string | null;
   explanation?: string | null;
   answerStatus?: string | null;
+  scoreEarned?: number | null;
+  scoreMax?: number | null;
 }
 
 export interface AttemptSession {
@@ -55,6 +67,7 @@ export interface AttemptSession {
   lastQuestionId?: string | null;
   questions: Question[];
   responses: Record<string, SessionResponse>;
+  scoreTotals?: { max: number; earned: number } | null;
 }
 
 export const TYPE_LABEL: Record<string, string> = {

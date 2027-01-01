@@ -4,12 +4,16 @@ import type { AppConfig } from "./config.js";
 import type { DB } from "./db.js";
 import { decrypt, encrypt } from "./crypto.js";
 import type { ConnectionRow } from "./crewrouter.js";
+import { withCrewRouterLock } from "./crewrouter-lock.js";
 
 /**
  * Blora Agent reads its CrewRouter login from `$XDG_CONFIG_HOME/blora/crewrouter.json`
  * (the file written by `blora connect login`). DetExam points Blora's XDG config
  * dir at a directory it owns and keeps that file in sync with its own OAuth
  * connection, so Blora works with CrewRouter without a second login.
+ *
+ * The file carries a single-use refresh-token chain shared with Blora, so all
+ * writes go through `crewrouter.json.lock`.
  */
 export function bloraXdgConfigHome(config: AppConfig): string {
   return path.join(config.dataDir, "blora-home", "xdg");
@@ -67,10 +71,9 @@ export function readBloraCrewRouterConfig(config: AppConfig): BloraConnectionFil
   }
 }
 
-export function writeBloraCrewRouterConfig(config: AppConfig, row: ConnectionRow): void {
+function writeUnlocked(config: AppConfig, row: ConnectionRow): void {
   const target = bloraCrewRouterConfigPath(config);
-  const dir = path.dirname(target);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   const file: BloraConnectionFile = {
     base_url: normalizeBase(row.base_url),
     api_key: "",
@@ -93,6 +96,17 @@ export function writeBloraCrewRouterConfig(config: AppConfig, row: ConnectionRow
     // best effort on platforms without POSIX modes
   }
   fs.renameSync(tmp, target);
+}
+
+/** Write the shared token file while holding the cross-process refresh lock. */
+export async function writeBloraCrewRouterConfigLocked(config: AppConfig, row: ConnectionRow): Promise<void> {
+  await withCrewRouterLock(`${bloraCrewRouterConfigPath(config)}.lock`, async () => {
+    writeUnlocked(config, row);
+  });
+}
+
+export function writeBloraCrewRouterConfig(config: AppConfig, row: ConnectionRow): void {
+  writeUnlocked(config, row);
 }
 
 export function removeBloraCrewRouterConfig(config: AppConfig): void {
@@ -126,6 +140,9 @@ export function syncConnectionFromBloraFile(db: DB, config: AppConfig, row: Conn
     oauth.expires_at && oauth.expires_at > 0
       ? new Date(oauth.expires_at * 1000).toISOString()
       : new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  // Never move the chain backwards: a file token older than the one in the
+  // database must not overwrite a fresher access/refresh pair.
+  if (new Date(expiresAt).getTime() < new Date(row.access_expires_at).getTime()) return row;
   const now = new Date().toISOString();
   db.prepare(
     `UPDATE crewrouter_connections

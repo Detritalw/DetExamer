@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { PendingQuestionCard, type QuestionPrompt } from "../components/PendingQuestion";
@@ -7,6 +6,8 @@ import { ParseActivity } from "../components/ParseActivity";
 import { GlassSelect, useConfirm } from "../components/ui";
 import { QuestionMaterial } from "../components/QuestionMaterial";
 import { BloraPanel, type BloraPanelPrompt } from "../components/BloraPanel";
+import { BloraNarrowSheet, NarrowSheet } from "../components/BloraSheet";
+import { useIsNarrow } from "../layout";
 import { BloraAvatar } from "../components/BloraAvatar";
 import { BloraPageLoader } from "../components/BloraLoader";
 import { IconAdd, IconCheck, IconClock, IconClose, IconPlay, IconPractice } from "../icons";
@@ -92,15 +93,9 @@ export function PaperEditor() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bloraOpen, setBloraOpen] = useState(false);
   const [bloraPrompt, setBloraPrompt] = useState<BloraPanelPrompt | null>(null);
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 1280);
+  const narrow = useIsNarrow();
   const promptSeq = useRef(0);
   const confirm = useConfirm();
-
-  useEffect(() => {
-    const onResize = () => setNarrow(window.innerWidth < 1280);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -191,7 +186,7 @@ export function PaperEditor() {
       setMsg(
         r.timePlanNote
           ? `已按 ${r.examDurationMin} 分钟重新分配各题用时（${r.timePlanNote}）`
-          : `Blora 已按 ${r.examDurationMin} 分钟重新规划每题建议用时，合计严格等于考试时长`,
+          : `已按 ${r.examDurationMin} 分钟重新分配各题用时`,
       );
       await load();
     } catch (e) {
@@ -356,20 +351,6 @@ export function PaperEditor() {
     </div>
   );
 
-  const bloraSidePanel = (
-    <aside className={`editor-side-panel${narrow ? " narrow" : ""}`}>
-      <BloraPanel
-        scope="paper"
-        paperId={paper.id}
-        questionIds={selected.size ? Array.from(selected) : undefined}
-        contextTitle={paper.title}
-        onClose={() => setBloraOpen(false)}
-        onRefreshData={() => load()}
-        promptRequest={bloraPrompt}
-      />
-    </aside>
-  );
-
   return (
     <>
       <div className="page-head">
@@ -412,7 +393,7 @@ export function PaperEditor() {
                 style={{ width: 78, height: 30, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line-strong)", background: "var(--field)", fontSize: 12.5 }}
               />
               <span className="small muted">分钟</span>
-              <button className="btn" style={{ height: 30, fontSize: 12 }} disabled={planningTime || busy} onClick={replanTime} title="由 Blora 结合题型、分值、难度和阅读量重新分配每题用时，并严格保证总和等于考试时长">
+              <button className="btn" style={{ height: 30, fontSize: 12 }} disabled={planningTime || busy} onClick={replanTime} title="按题型、分值、难度和阅读量重新分配用时">
                 <BloraAvatar size={14} />{planningTime ? "规划中…" : "让 Blora 规划用时"}
               </button>
               <span className="small muted">
@@ -474,8 +455,19 @@ export function PaperEditor() {
         </div>
       )}
 
-      <div className={`editor-workspace${showSource ? " with-source" : ""}${bloraOpen ? " with-blora" : ""}`}>
-        {showSource && (narrow ? createPortal(sourcePanel, document.body) : sourcePanel)}
+      <div className={`editor-workspace${showSource && !narrow ? " with-source" : ""}${bloraOpen && !narrow ? " with-blora" : ""}`}>
+        <NarrowSheet
+          narrow={narrow}
+          open={showSource}
+          onClose={() => setShowSource(false)}
+          className="editor-source-slot"
+          sheetClassName="blora-source-sheet"
+          layerClassName="blora-source-layer"
+          backdropClassName="blora-source-backdrop"
+          label="原卷"
+        >
+          {sourcePanel}
+        </NarrowSheet>
 
         <div className="editor-questions">
           {questions.length > 0 && (
@@ -547,7 +539,7 @@ export function PaperEditor() {
                     </div>
                     <div className="row">
                       {q.type === "essay" && (
-                        <button className="btn ghost" onClick={() => navigate(`/essays/new?questionId=${q.id}`)}>作文精细批改</button>
+                        <button className="btn ghost" onClick={() => navigate(`/essays/new?questionId=${q.id}`)}>批改作文</button>
                       )}
                       <button className="btn ghost" onClick={() => setEditingId(editingId === q.id ? null : q.id)}>{editingId === q.id ? "收起" : "编辑"}</button>
                       <button className="btn danger" onClick={() => removeQuestion(q.id)}>删除</button>
@@ -612,7 +604,22 @@ export function PaperEditor() {
           </div>
         </div>
 
-        {bloraOpen && (narrow ? createPortal(bloraSidePanel, document.body) : bloraSidePanel)}
+        <BloraNarrowSheet
+          narrow={narrow}
+          open={bloraOpen}
+          onClose={() => setBloraOpen(false)}
+          className="editor-side-panel"
+        >
+          <BloraPanel
+            scope="paper"
+            paperId={paper.id}
+            questionIds={selected.size ? Array.from(selected) : undefined}
+            contextTitle={paper.title}
+            onClose={() => setBloraOpen(false)}
+            onRefreshData={() => load()}
+            promptRequest={bloraPrompt}
+          />
+        </BloraNarrowSheet>
       </div>
     </>
   );

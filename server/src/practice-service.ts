@@ -19,6 +19,17 @@ import { extractJsonFromText, safeParse, serializeQuestionForClient, type Questi
 import { onMistakeAttempt } from "./mistakes.js";
 import { collectStats, dueCount } from "./review.js";
 import { isInkAnswer, isInkAnswerEmpty, renderInkAnswerPng } from "./ink-answer.js";
+import {
+  compositionSpec,
+  compositionVerdictFromScore,
+  examCompositionKind,
+  type CompositionSpec,
+} from "./composition.js";
+import {
+  AI_COMPOSITION_GRADE_SCHEMA,
+  clampCompositionScore,
+  essayGradePrompt,
+} from "./composition-grade.js";
 
 export interface SubmitAnswerBody {
   answer?: unknown;
@@ -27,6 +38,8 @@ export interface SubmitAnswerBody {
   selfGrade?: string | null;
   errorCause?: string | null;
   forceGrade?: boolean;
+  /** Teacher/student override score for an exam composition (0..maxScore). */
+  compositionScore?: number | null;
 }
 
 export interface SubmitAnswerResult {
@@ -76,6 +89,8 @@ interface ResponseRow {
   error_cause: string | null;
   ai_feedback: string | null;
   graded_by: string | null;
+  score_earned?: number | null;
+  score_max?: number | null;
 }
 
 export function getAttemptRow(db: DB, userId: string, attemptId: string): AttemptRow | undefined {
@@ -143,6 +158,10 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
     .prepare("SELECT * FROM responses WHERE attempt_id = ? AND user_id = ?")
     .all(attemptId, userId) as ResponseRow[];
   const byQuestion = new Map(rows.map((r) => [r.question_id, r]));
+  const essaySpecFor = (q: QuestionRow): CompositionSpec | null => {
+    const kind = examCompositionKind({ type: q.type, stem: q.stem, score: q.score, material: q.material }, paper?.subject);
+    return kind ? compositionSpec(kind, { type: q.type, stem: q.stem, score: q.score, material: q.material }) : null;
+  };
 
   const responses: Record<string, Record<string, unknown>> = {};
   for (const q of questions) {
@@ -172,6 +191,8 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
         errorCause: r.error_cause,
         gradedBy,
         answered: gradedBy === "pending" ? answered : answered || r.is_correct != null,
+        scoreEarned: r.score_earned ?? null,
+        scoreMax: r.score_max ?? null,
         ...(finished || gradedBy !== "draft"
           ? { officialAnswer: safeParse<unknown>(q.answer_json, null), explanation: q.explanation, answerStatus: q.answer_status, pastStudentAnswer: q.student_answer ?? null }
           : {}),
@@ -190,6 +211,26 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
     0,
   );
   const plannedBudgetSec = isFullPaper ? examDurationSec : sumSuggested > 0 ? sumSuggested : null;
+
+  // Exam composition totals: full-score sum and earned-score sum for the paper's scored questions.
+  let totalScoreMax = 0;
+  let totalScoreEarned = 0;
+  for (const q of questions) {
+    const spec = essaySpecFor(q);
+    const max = spec ? spec.maxScore : typeof q.score === "number" && q.score > 0 ? q.score : 0;
+    if (max <= 0) continue;
+    totalScoreMax += max;
+    const r = byQuestion.get(q.id);
+    if (r && typeof r.score_earned === "number") {
+      totalScoreEarned += r.score_earned;
+    } else if (r && typeof r.is_correct === "number" && !spec) {
+      totalScoreEarned += r.is_correct === 1 ? max : 0;
+    }
+  }
+  const scoreTotals = totalScoreMax > 0
+    ? { max: Math.round(totalScoreMax * 10) / 10, earned: Math.round(totalScoreEarned * 10) / 10 }
+    : null;
+
   return {
     attemptId: attempt.id,
     mode: attempt.mode,
@@ -217,10 +258,23 @@ export function getAttemptSession(db: DB, userId: string, attemptId: string) {
           ),
     questions: questions.map((q) => {
       const full = serializeQuestionForClient(q);
-      if (!hideAnswers) return full;
-      return { ...full, answer: undefined, studentAnswer: undefined, explanation: null, answerStatus: undefined };
+      const spec = essaySpecFor(q);
+      const composition = spec
+        ? {
+            kind: spec.kind,
+            label: spec.label,
+            maxScore: spec.maxScore,
+            targetWordCount: spec.targetWordCount,
+            wordUnit: spec.wordUnit,
+            targetTimeSec: spec.targetTimeSec,
+          }
+        : null;
+      const merged = { ...full, composition };
+      if (!hideAnswers) return merged;
+      return { ...merged, answer: undefined, studentAnswer: undefined, explanation: null, answerStatus: undefined };
     }),
     responses,
+    scoreTotals,
   };
 }
 
@@ -500,13 +554,17 @@ function upsertResponse(
     errorCause: string | null;
     aiFeedback: string | null;
     gradedBy: string;
+    scoreEarned?: number | null;
+    scoreMax?: number | null;
   },
 ): string {
   const existing = loadResponseRow(db, attemptId, questionId);
   const now = new Date().toISOString();
+  const scoreEarned = fields.scoreEarned ?? null;
+  const scoreMax = fields.scoreMax ?? null;
   if (existing) {
     db.prepare(
-      `UPDATE responses SET answer_json = ?, confidence = ?, time_ms = ?, is_correct = ?, self_grade = ?, error_cause = ?, ai_feedback = ?, graded_by = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE responses SET answer_json = ?, confidence = ?, time_ms = ?, is_correct = ?, self_grade = ?, error_cause = ?, ai_feedback = ?, graded_by = ?, score_earned = ?, score_max = ?, updated_at = ? WHERE id = ?`,
     ).run(
       fields.answerJson,
       fields.confidence,
@@ -516,6 +574,8 @@ function upsertResponse(
       fields.errorCause,
       fields.aiFeedback,
       fields.gradedBy,
+      scoreEarned,
+      scoreMax,
       now,
       existing.id,
     );
@@ -523,8 +583,8 @@ function upsertResponse(
   }
   const id = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO responses (id, attempt_id, question_id, user_id, answer_json, confidence, time_ms, is_correct, self_grade, error_cause, ai_feedback, graded_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO responses (id, attempt_id, question_id, user_id, answer_json, confidence, time_ms, is_correct, self_grade, error_cause, ai_feedback, graded_by, score_earned, score_max, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     attemptId,
@@ -538,6 +598,8 @@ function upsertResponse(
     fields.errorCause,
     fields.aiFeedback,
     fields.gradedBy,
+    scoreEarned,
+    scoreMax,
     now,
     now,
   );
@@ -647,6 +709,89 @@ async function gradeWithAgent(
   };
 }
 
+export interface CompositionGradeResult {
+  score: number;
+  band: string;
+  feedback: string;
+}
+
+/**
+ * Ask Blora for a 0..maxScore composition score (考场作文按卷面满分给分),
+ * rather than a correct/wrong verdict meant for step-based solving.
+ */
+async function gradeCompositionWithAgent(
+  db: DB,
+  agents: AgentManager | null | undefined,
+  userId: string,
+  q: QuestionRow,
+  spec: CompositionSpec,
+  normalized: unknown,
+): Promise<CompositionGradeResult> {
+  if (!agents) throw new Error("AI 判分服务不可用");
+  const settings = getAgentSettings(db);
+  const full = serializeQuestionForClient(q);
+  const hasInkImage = isInkAnswer(normalized) && normalized.strokes.some((s) => s.points.length > 0);
+  const answerText = isInkAnswer(normalized)
+    ? (normalized.text ?? "")
+    : typeof normalized === "string" ? normalized : "";
+  const wordCount = spec.wordUnit === "词"
+    ? (answerText.trim() ? answerText.trim().split(/\s+/).filter(Boolean).length : 0)
+    : answerText.replace(/\s+/g, "").length;
+  const prompt = essayGradePrompt({
+    number: full.number,
+    stem: full.stem,
+    material: full.material,
+    maxScore: spec.maxScore,
+    wordCount,
+    wordUnit: spec.wordUnit,
+    targetWordCount: spec.targetWordCount,
+    label: spec.label,
+    studentAnswer: normalized,
+    hasInkImage,
+  });
+  let attachments: unknown[] | undefined;
+  let workspaceFiles: { relativePath: string; sourcePath: string }[] | undefined;
+  if (hasInkImage && isInkAnswer(normalized)) {
+    const img = renderInkAnswerPng(normalized);
+    attachments = [
+      {
+        id: `att_${img.sha256.slice(0, 16)}`,
+        kind: "image",
+        mime: "image/png",
+        name: "composition.png",
+        path: img.relativePath,
+        sha256: img.sha256,
+        bytes: img.png.length,
+        width: img.width,
+        height: img.height,
+      },
+    ];
+    workspaceFiles = [{ relativePath: img.relativePath, sourcePath: img.filePath }];
+  }
+  const model = hasInkImage ? settings.visionModel || settings.textModel || undefined : settings.textModel || undefined;
+  const result = await agents.run(userId, prompt, {
+    schema: AI_COMPOSITION_GRADE_SCHEMA,
+    model,
+    attachments,
+    workspaceFiles,
+    sessionKey: `composition-grade:${q.id}`,
+  });
+  const raw = result.structured ?? extractJsonFromText(result.text);
+  const payload = (raw ?? null) as Partial<CompositionGradeResult> | null;
+  const score = clampCompositionScore(payload?.score, spec.maxScore);
+  if (score == null) throw new Error("作文评分结果格式不正确");
+  return {
+    score,
+    band: typeof payload?.band === "string" ? payload.band.trim() : "",
+    feedback: typeof payload?.feedback === "string" ? payload.feedback.trim() : "",
+  };
+}
+
+function resolveComposition(q: QuestionRow, subject: string | null | undefined): CompositionSpec | null {
+  const kind = examCompositionKind({ type: q.type, stem: q.stem, score: q.score, material: q.material }, subject);
+  return kind ? compositionSpec(kind, { type: q.type, stem: q.stem, score: q.score, material: q.material }) : null;
+}
+
 /** Grade a single question (used by practice submit, post-exam manual re-grade, and tools). */
 export async function gradeQuestion(
   ctx: { db: DB; agents?: AgentManager | null },
@@ -664,17 +809,82 @@ export async function gradeQuestion(
   const normalized = normalizeAnswerForGrading(q.type, body.answer);
   const official = safeParse<unknown>(q.answer_json, null);
   const existing = loadResponseRow(db, attemptId, questionId);
+  const paperRow = db
+    .prepare("SELECT subject FROM papers WHERE id = ? AND user_id = ?")
+    .get(attempt.paper_id, userId) as { subject: string | null } | undefined;
+  const composition = resolveComposition(q, paperRow?.subject);
 
   const answerJson = JSON.stringify(normalized ?? null);
   const manualSelfGrade = typeof body.selfGrade === "string" && body.selfGrade.trim() ? body.selfGrade.trim() : null;
+  const manualCompositionScore =
+    composition && typeof body.compositionScore === "number" && Number.isFinite(body.compositionScore)
+      ? Math.max(0, Math.min(composition.maxScore, Math.round(body.compositionScore * 2) / 2))
+      : null;
 
   let grade: GradeResult;
   let selfGrade: string | null = manualSelfGrade;
   let aiFeedback: string | null = existing?.ai_feedback ?? null;
   let gradedBy = "rule";
   let gradingError: string | null = null;
+  let scoreEarned: number | null = null;
+  let scoreMax: number | null = null;
 
-  if (manualSelfGrade) {
+  if (composition) {
+    scoreMax = composition.maxScore;
+    const answered = !isAnswerEmpty(q.type, normalized);
+    if (manualCompositionScore != null) {
+      scoreEarned = manualCompositionScore;
+      const v = compositionVerdictFromScore(scoreEarned, composition.maxScore);
+      grade = { isCorrect: v.isCorrect, needsSelfGrade: false };
+      selfGrade = v.verdict;
+      gradedBy = "self";
+    } else if (manualSelfGrade) {
+      const ratio = manualSelfGrade === "correct" ? 1 : manualSelfGrade === "partial" ? 0.6 : 0;
+      scoreEarned = Math.round(composition.maxScore * ratio * 2) / 2;
+      const v = compositionVerdictFromScore(scoreEarned, composition.maxScore);
+      grade = { isCorrect: v.isCorrect, needsSelfGrade: false };
+      selfGrade = manualSelfGrade;
+      gradedBy = "self";
+    } else if (!answered) {
+      scoreEarned = 0;
+      grade = { isCorrect: 0, needsSelfGrade: false };
+      selfGrade = "wrong";
+      gradedBy = "self";
+    } else {
+      const reuseExisting =
+        existing &&
+        existing.answer_json === answerJson &&
+        existing.graded_by &&
+        !["none", "draft", "pending"].includes(existing.graded_by) &&
+        typeof existing.score_earned === "number";
+      if (reuseExisting) {
+        scoreEarned = existing.score_earned ?? 0;
+        grade = { isCorrect: existing.is_correct, needsSelfGrade: false };
+        selfGrade = existing.self_grade;
+        aiFeedback = existing.ai_feedback;
+        gradedBy = existing.graded_by!;
+      } else {
+        try {
+          const ai = await gradeCompositionWithAgent(db, ctx.agents, userId, q, composition, normalized);
+          scoreEarned = ai.score;
+          const v = compositionVerdictFromScore(ai.score, composition.maxScore);
+          grade = { isCorrect: v.isCorrect, needsSelfGrade: false };
+          selfGrade = v.verdict;
+          aiFeedback = [ai.band ? `【${ai.band}】` : "", ai.feedback].filter(Boolean).join(" ").trim() || null;
+          gradedBy = "ai";
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error("[grading]", message);
+          gradingError = `Blora 作文评分失败：${message}`;
+          selfGrade = null;
+          aiFeedback = null;
+          scoreEarned = null;
+          grade = { isCorrect: null, needsSelfGrade: true };
+          gradedBy = "none";
+        }
+      }
+    }
+  } else if (manualSelfGrade) {
     grade = applySelfGrade(manualSelfGrade);
     gradedBy = "self";
   } else if (AGENT_GRADED_TYPES.has(q.type)) {
@@ -737,12 +947,18 @@ export async function gradeQuestion(
     errorCause,
     aiFeedback,
     gradedBy,
+    scoreEarned,
+    scoreMax,
   });
-  scheduleReviewOnSubmit(db, userId, q.id, grade.isCorrect, confidence ?? null);
-  const gradedAttemptChanged =
-    (grade.isCorrect === 0 || grade.isCorrect === 1) &&
-    (!existing || existing.is_correct !== grade.isCorrect || existing.answer_json !== answerJson);
-  if (gradedAttemptChanged) onMistakeAttempt(userId, q.id, grade.isCorrect);
+  // Exam compositions are scored against the paper's full score and kept out of
+  // the generic wrong-question review drill (they have the essay review flow).
+  if (!composition) {
+    scheduleReviewOnSubmit(db, userId, q.id, grade.isCorrect, confidence ?? null);
+    const gradedAttemptChanged =
+      (grade.isCorrect === 0 || grade.isCorrect === 1) &&
+      (!existing || existing.is_correct !== grade.isCorrect || existing.answer_json !== answerJson);
+    if (gradedAttemptChanged) onMistakeAttempt(userId, q.id, grade.isCorrect);
+  }
 
   return {
     status: 200,
@@ -755,6 +971,9 @@ export async function gradeQuestion(
       confidence: confidence ?? null,
       gradedBy,
       gradingError,
+      scoreEarned,
+      scoreMax,
+      ...(composition ? { composition: { label: composition.label, maxScore: composition.maxScore, targetWordCount: composition.targetWordCount, wordUnit: composition.wordUnit } } : {}),
       officialAnswer: official,
       explanation: q.explanation,
       answerStatus: q.answer_status,
@@ -801,6 +1020,10 @@ export async function submitAttempt(
 
   const subjectiveQueue: string[] = [];
   const now = new Date().toISOString();
+  const paperRow = db
+    .prepare("SELECT subject FROM papers WHERE id = ? AND user_id = ?")
+    .get(attempt.paper_id, userId) as { subject: string | null } | undefined;
+  const compositionOf = (q: QuestionRow) => resolveComposition(q, paperRow?.subject);
 
   for (const q of questions) {
     const existing = loadResponseRow(db, attemptId, q.id);
@@ -813,6 +1036,42 @@ export async function submitAttempt(
     const errorCause = existing?.error_cause ?? null;
     const answered = !isAnswerEmpty(q.type, normalized);
     const answerJson = JSON.stringify(normalized ?? null);
+    const comp = compositionOf(q);
+
+    if (comp) {
+      if (!answered) {
+        // Blank composition: record 0 / fullScore for the paper total, but do not
+        // schedule spaced review or add a large essay to the mistake retry queue.
+        upsertResponse(db, attemptId, q.id, userId, {
+          answerJson,
+          confidence,
+          timeMs,
+          isCorrect: 0,
+          selfGrade: "wrong",
+          errorCause,
+          aiFeedback: null,
+          gradedBy: "self",
+          scoreEarned: 0,
+          scoreMax: comp.maxScore,
+        });
+        continue;
+      }
+      // Answered compositions are queued for Blora's score-based grading below.
+      upsertResponse(db, attemptId, q.id, userId, {
+        answerJson,
+        confidence,
+        timeMs,
+        isCorrect: null,
+        selfGrade: null,
+        errorCause,
+        aiFeedback: null,
+        gradedBy: "pending",
+        scoreEarned: null,
+        scoreMax: comp.maxScore,
+      });
+      subjectiveQueue.push(q.id);
+      continue;
+    }
 
     if (!answered && q.type === "essay") {
       upsertResponse(db, attemptId, q.id, userId, {

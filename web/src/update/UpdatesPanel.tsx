@@ -109,7 +109,7 @@ export function UpdatesPanel({ user, currentVersion }: { user: User; currentVers
 
       <section className="card">
         <h3 style={{ marginTop: 0 }}>Web / 前端版本</h3>
-        <p className="small muted">前端页面每 2 分钟及切回窗口时自动检测新版本；发现新版本后会提示刷新，避免旧缓存停留在过期页面。</p>
+        <p className="small muted">每 2 分钟及切回窗口时检查新版本，发现后提示刷新。</p>
         {snap.webBuildPending && (
           <button className="btn primary" onClick={() => void applyWebRefresh()}>立即刷新到新版本</button>
         )}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { api, withBasePath } from "../api";
-import { IconCheck, IconClose, IconImage, IconCamera, IconArrowLeft, IconArrowRight, IconTrash } from "../icons";
+import { IconCheck, IconClose, IconImage, IconCamera, IconArrowLeft, IconArrowRight, IconTrash, IconZoomIn, IconZoomOut, IconFitView } from "../icons";
 import { ParseActivity } from "./ParseActivity";
 import { BloraAvatar } from "./BloraAvatar";
 import { CroppedFigure } from "./CroppedFigure";
@@ -136,6 +136,11 @@ export function CaptureReview({
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [showOriginalPhoto, setShowOriginalPhoto] = useState(true);
+  const [photoZoom, setPhotoZoom] = useState(1);
+  const [photoBox, setPhotoBox] = useState({ w: 0, h: 0 });
+  const [photoRatios, setPhotoRatios] = useState<Record<string, number>>({});
+  const [photoViewportEl, setPhotoViewportEl] = useState<HTMLDivElement | null>(null);
+  const itemCardRefs = useRef(new Map<string, HTMLDivElement>());
   const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -294,10 +299,74 @@ export function CaptureReview({
     [draft, activeItemId],
   );
 
+  // Measure the left photo viewport so the stage box matches the image aspect ratio exactly
+  useEffect(() => {
+    if (!photoViewportEl) return;
+    const measure = () => {
+      setPhotoBox({ w: photoViewportEl.clientWidth, h: photoViewportEl.clientHeight });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(photoViewportEl);
+    return () => ro.disconnect();
+  }, [photoViewportEl]);
+
+  const activeFile = capture?.files[activePhotoIndex] ?? null;
+  const activeRatio = (activeFile && photoRatios[activeFile.fileId]) || 0.75;
+  const stageW = (() => {
+    const pad = 56;
+    const availW = Math.max(120, photoBox.w - pad);
+    const availH = Math.max(120, photoBox.h - pad);
+    const fitW = Math.min(availW, availH * activeRatio);
+    return Math.max(80, Math.round(fitW * photoZoom));
+  })();
+  const stageH = Math.round(stageW / activeRatio);
+
+  function selectPhoto(index: number) {
+    setActivePhotoIndex(index);
+    setShowOriginalPhoto(true);
+    setPhotoZoom(1);
+  }
+
+  function revealItemOnPhoto(itemId: string) {
+    if (!photoViewportEl) return;
+    window.setTimeout(() => {
+      if (!photoViewportEl.isConnected) return;
+      const box = photoViewportEl.querySelector<HTMLElement>(`[data-bbox-item="${CSS.escape(itemId)}"]`);
+      if (!box) return;
+      const vp = photoViewportEl.getBoundingClientRect();
+      const br = box.getBoundingClientRect();
+      const m = 36;
+      let dx = 0;
+      let dy = 0;
+      if (br.left < vp.left + m || br.right > vp.right - m) dx = (br.left + br.right) / 2 - (vp.left + vp.right) / 2;
+      if (br.top < vp.top + m || br.bottom > vp.bottom - m) dy = (br.top + br.bottom) / 2 - (vp.top + vp.bottom) / 2;
+      if (dx || dy) photoViewportEl.scrollBy({ left: dx, top: dy, behavior: "smooth" });
+    }, 50);
+  }
+
+  function itemMatchesFilter(it: CaptureItemDraft, f: "all" | "wrong" | "pending" | "included"): boolean {
+    if (f === "all") return true;
+    if (f === "wrong") return it.verdict === "wrong";
+    if (f === "pending") return isPending(it);
+    return it.includeInMistakes;
+  }
+
   function focusItemInSource(it: CaptureItemDraft) {
     setActiveItemId(it.id);
     setActivePhotoIndex(it.sourceIndex);
     setShowOriginalPhoto(true);
+    if (photoZoom > 1) revealItemOnPhoto(it.id);
+  }
+
+  function selectItemFromPhoto(it: CaptureItemDraft) {
+    setActiveItemId(it.id);
+    if (!itemMatchesFilter(it, filter)) setFilter("all");
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        itemCardRefs.current.get(it.id)?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      });
+    });
   }
 
   async function commit() {
@@ -350,7 +419,7 @@ export function CaptureReview({
         <div className="capture-review-head">
           <div>
             <div className="eyebrow">{isMistakeMode ? "拍错题 / 拍作业" : "导入作业试卷 · 含作答与批改"}</div>
-            <h2 style={{ margin: 0 }}>{isMistakeMode ? "核对识别结果，确认收入错题本" : "核对识别结果，入库试卷并同步错题"}</h2>
+            <h2>{isMistakeMode ? "核对识别结果，确认收入错题本" : "核对识别结果，入库试卷并同步错题"}</h2>
           </div>
           <button type="button" className="icon-btn" onClick={() => { if (!submitting) onClose(); }} aria-label="关闭核对窗口">
             <IconClose width={20} height={20} />
@@ -365,10 +434,10 @@ export function CaptureReview({
             <div className="capture-busy-card">
               <ParseActivity status={capture.status === "queued" ? "queued" : "parsing"} activity={capture.activity} variant="banner" />
               <p className="muted small" style={{ marginTop: 12 }}>
-                正在做两阶段识别：先拆题干、材料和配图，再按 1:1 高清局部逐块复核你的手写答案与红字母。你可以先关闭本窗口（进度保留在后台），完成后从页面顶部「继续核对」入口回来。
+                可关闭窗口，完成后从页面顶部「继续核对」进入。
               </p>
               <div className="row" style={{ gap: 8, marginTop: 12 }}>
-                <button type="button" className="btn ghost" onClick={onClose}>先去忙别的（后台继续识别）</button>
+                <button type="button" className="btn ghost" onClick={onClose}>后台继续，先关闭</button>
               </div>
             </div>
           )}
@@ -409,18 +478,17 @@ export function CaptureReview({
             <>
               <div className="capture-top-controls">
                 <div className="capture-meta-inputs">
-                  <label className="field capture-field-label">
+                  <label className="field capture-field-label capture-meta-title">
                     <span>标题</span>
                     <input value={draft.title} onChange={(e) => updateDraft({ ...draft, title: e.target.value })} />
                   </label>
-                  <label className="field capture-field-label" style={{ maxWidth: 120 }}>
+                  <label className="field capture-field-label capture-meta-subject">
                     <span>科目</span>
                     <input value={draft.subject ?? ""} onChange={(e) => updateDraft({ ...draft, subject: e.target.value })} />
                   </label>
-                  <label className="field capture-field-label" style={{ maxWidth: 120 }} title="用于后续做题练习的建议用时与倒计时">
-                    <span>考试限时（分）</span>
+                  <label className="field capture-field-label capture-meta-time" title="用于后续做题练习的建议用时与倒计时">
+                    <span>限时（分）</span>
                     <input
-                     
                       type="number"
                       min={5}
                       max={600}
@@ -429,224 +497,269 @@ export function CaptureReview({
                       onChange={(e) => updateDraft({ ...draft, printedTimeLimitMin: e.target.value ? Number(e.target.value) : null })}
                     />
                   </label>
-                  <span className="small muted" style={{ alignSelf: "flex-end", paddingBottom: 9 }}>
+                  <span className="capture-save-state small muted">
                     {savingDraft ? "草稿保存中…" : dirtyRef.current ? "有未保存更改" : "草稿已自动保存"}
                   </span>
                 </div>
-
-                <div className="capture-filter-bar">
-                  <button type="button" className={`pick-chip ${filter === "all" ? "on" : ""}`} onClick={() => setFilter("all")}>全部 ({stats.total})</button>
-                  <button type="button" className={`pick-chip ${filter === "wrong" ? "on" : ""}`} onClick={() => setFilter("wrong")}>判错 ({stats.wrong})</button>
-                  <button type="button" className={`pick-chip ${filter === "pending" ? "on" : ""}`} onClick={() => setFilter("pending")}>待确认 ({stats.pending})</button>
-                  <button type="button" className={`pick-chip ${filter === "included" ? "on" : ""}`} onClick={() => setFilter("included")}>已勾入错题 ({stats.included})</button>
-                </div>
               </div>
 
-              <div className="capture-review-layout">
-                <div className="capture-source-pane">
-                  <div className="capture-source-toolbar">
-                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                      {capture.files.map((f, i) => (
-                        <button
-                          type="button"
-                          key={f.fileId}
-                          className={`pick-chip ${activePhotoIndex === i ? "on" : ""}`}
-                          onClick={() => { setActivePhotoIndex(i); setShowOriginalPhoto(true); }}
-                        >
-                          第 {i + 1} 张
+              <div className={`capture-review-layout${showOriginalPhoto ? "" : " is-single"}`}>
+                {showOriginalPhoto && (
+                  <div className="capture-source-pane">
+                    <div className="capture-source-toolbar">
+                      {capture.files.length > 1 ? (
+                        <div className="segment capture-page-seg">
+                          {capture.files.map((f, i) => (
+                            <button
+                              type="button"
+                              key={f.fileId}
+                              className={activePhotoIndex === i ? "on" : ""}
+                              onClick={() => selectPhoto(i)}
+                            >
+                              第 {i + 1} 张
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="capture-source-label">原图 · 第 {activePhotoIndex + 1} 张</span>
+                      )}
+                      <div className="capture-zoom-controls">
+                        <button type="button" className="capture-tool-btn" title="缩小" aria-label="缩小原图" disabled={photoZoom <= 1.001} onClick={() => setPhotoZoom((z) => Math.max(1, +(z / 1.3).toFixed(2)))}>
+                          <IconZoomOut width={16} height={16} />
                         </button>
-                      ))}
+                        <button type="button" className="capture-zoom-label" title="恢复适应窗口大小" onClick={() => setPhotoZoom(1)}>
+                          {photoZoom <= 1.001 ? <IconFitView width={14} height={14} /> : `${Math.round(photoZoom * 100)}%`}
+                        </button>
+                        <button type="button" className="capture-tool-btn" title="放大" aria-label="放大原图" disabled={photoZoom >= 4} onClick={() => setPhotoZoom((z) => Math.min(4, +(z * 1.3).toFixed(2)))}>
+                          <IconZoomIn width={16} height={16} />
+                        </button>
+                        <button type="button" className="capture-tool-btn" title="收起原图" aria-label="收起原图" onClick={() => setShowOriginalPhoto(false)}>
+                          <IconClose width={16} height={16} />
+                        </button>
+                      </div>
                     </div>
-                    <button type="button" className="btn ghost small-btn" onClick={() => setShowOriginalPhoto((s) => !s)}>
-                      <IconImage width={15} height={15} /> {showOriginalPhoto ? "收起原图" : "展开原图"}
-                    </button>
-                  </div>
-                  {showOriginalPhoto && capture.files[activePhotoIndex] && (
-                    <div className="capture-photo-stage">
-                      <img
-                        src={withBasePath(capture.files[activePhotoIndex].url)}
-                        alt={`第 ${activePhotoIndex + 1} 张原图`}
-                        className="capture-photo-img"
-                      />
-                      {(draft?.items ?? []).filter((it) => it.sourceIndex === activePhotoIndex && it.bbox.length === 4).map((it) => {
-                        const isSel = it.id === activeItemId;
-                        return (
-                          <div
-                            key={it.id}
-                            role="button"
-                            tabIndex={0}
-                            className={`capture-bbox-highlight${isSel ? " is-active" : ""}`}
-                            title={`第 ${it.number} 题（点击选中核对）`}
-                            style={{
-                              left: `${it.bbox[0] / 10}%`,
-                              top: `${it.bbox[1] / 10}%`,
-                              width: `${Math.max(1, (it.bbox[2] - it.bbox[0]) / 10)}%`,
-                              height: `${Math.max(1, (it.bbox[3] - it.bbox[1]) / 10)}%`,
+                    <div className="capture-photo-viewport" ref={setPhotoViewportEl}>
+                      {activeFile && (
+                        <div className="capture-photo-stage" style={{ width: stageW, height: stageH }}>
+                          <img
+                            src={withBasePath(activeFile.url)}
+                            alt={`第 ${activePhotoIndex + 1} 张原图`}
+                            className="capture-photo-img"
+                            style={{ width: stageW, height: stageH }}
+                            draggable={false}
+                            onLoad={(e) => {
+                              const im = e.currentTarget;
+                              if (im.naturalWidth && im.naturalHeight) {
+                                const ratio = im.naturalWidth / im.naturalHeight;
+                                setPhotoRatios((prev) => (prev[activeFile.fileId] === ratio ? prev : { ...prev, [activeFile.fileId]: ratio }));
+                              }
                             }}
-                            onClick={(e) => { e.stopPropagation(); setActiveItemId(it.id); }}
-                          >
-                            <span className="capture-bbox-tag">{it.number}</span>
-                          </div>
-                        );
-                      })}
+                          />
+                          {(draft.items ?? []).filter((it) => it.sourceIndex === activePhotoIndex && it.bbox.length === 4).map((it) => {
+                            const isSel = it.id === activeItemId;
+                            return (
+                              <div
+                                key={it.id}
+                                data-bbox-item={it.id}
+                                role="button"
+                                tabIndex={0}
+                                className={`capture-bbox-highlight${isSel ? " is-active" : ""}`}
+                                title={`第 ${it.number} 题（点击定位到右侧题卡）`}
+                                style={{
+                                  left: `${it.bbox[0] / 10}%`,
+                                  top: `${it.bbox[1] / 10}%`,
+                                  width: `${Math.max(0.5, (it.bbox[2] - it.bbox[0]) / 10)}%`,
+                                  height: `${Math.max(0.5, (it.bbox[3] - it.bbox[1]) / 10)}%`,
+                                }}
+                                onClick={(e) => { e.stopPropagation(); selectItemFromPhoto(it); }}
+                                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); selectItemFromPhoto(it); } }}
+                              >
+                                <span className="capture-bbox-tag">{it.number}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  )}
-                  <div className="small muted" style={{ marginTop: 6 }}>
-                    左侧/上方原图中红框为当前选中题目，蓝框为其他题目（点击框可直接切换选中）；每张卡片内附 1:1 高清局部裁剪小图，点开即可核对红字母与原答。
+                    <div className="capture-source-hint">红框当前题 · 蓝框其他题，点图框或卡片互相定位</div>
                   </div>
-                </div>
+                )}
 
                 <div className="capture-items-pane">
-                  {visibleItems.length === 0 && <div className="muted" style={{ padding: 16 }}>当前筛选条件下没有题目。</div>}
-                  {visibleItems.map((it) => {
-                    const file = capture.files[it.sourceIndex];
-                    const pending = isPending(it);
-                    const mat = it.materialKey ? materialMap.get(it.materialKey) : undefined;
-                    const selected = activeItemId === it.id;
-                    return (
-                      <div
-                        key={it.id}
-                        className={`capture-item-card${pending ? " is-pending" : ""}${selected ? " is-active" : ""}`}
-                        onClick={() => { if (activeItemId !== it.id) focusItemInSource(it); }}
-                      >
-                        <div className="capture-item-head">
-                          <label className="row" style={{ gap: 6, cursor: "pointer", fontWeight: 600 }} onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={it.includeInMistakes}
-                              onChange={(e) => updateItem(it.id, { includeInMistakes: e.target.checked })}
-                            />
-                            <span>入错题</span>
-                          </label>
-                          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                            <input
-                              className="capture-num-input"
-                              value={it.number}
-                              aria-label="题号"
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => updateItem(it.id, { number: e.target.value })}
-                            />
-                            {it.subLabel && <span className="small muted">{it.subLabel}</span>}
-                            <span className="pill">{TYPE_LABELS[it.type] || it.type}</span>
+                  <div className="capture-items-toolbar">
+                    <div className="segment capture-filter-bar">
+                      <button type="button" className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>全部 ({stats.total})</button>
+                      <button type="button" className={filter === "wrong" ? "on" : ""} onClick={() => setFilter("wrong")}>判错 ({stats.wrong})</button>
+                      <button type="button" className={filter === "pending" ? "on" : ""} onClick={() => setFilter("pending")}>待确认 ({stats.pending})</button>
+                      <button type="button" className={filter === "included" ? "on" : ""} onClick={() => setFilter("included")}>已勾选 ({stats.included})</button>
+                    </div>
+                    {!showOriginalPhoto && (
+                      <button type="button" className="btn ghost small-btn" onClick={() => setShowOriginalPhoto(true)}>
+                        <IconImage width={15} height={15} /> 展开原图
+                      </button>
+                    )}
+                  </div>
+                  <div className="capture-items-scroll">
+                    {visibleItems.length === 0 && <div className="capture-empty-hint muted">当前筛选条件下没有题目。</div>}
+                    {visibleItems.map((it) => {
+                      const file = capture.files[it.sourceIndex];
+                      const hasCrop = Boolean(file && it.bbox.length === 4);
+                      const pending = isPending(it);
+                      const mat = it.materialKey ? materialMap.get(it.materialKey) : undefined;
+                      const selected = activeItemId === it.id;
+                      return (
+                        <div
+                          key={it.id}
+                          ref={(el) => { if (el) itemCardRefs.current.set(it.id, el); else itemCardRefs.current.delete(it.id); }}
+                          className={`capture-item-card${pending ? " is-pending" : ""}${selected ? " is-active" : ""}`}
+                          onClick={() => { if (activeItemId !== it.id) focusItemInSource(it); }}
+                        >
+                          <div className="capture-item-head">
+                            <div className="capture-item-head-main">
+                              <label className="capture-include-check" onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  type="checkbox"
+                                  checked={it.includeInMistakes}
+                                  onChange={(e) => updateItem(it.id, { includeInMistakes: e.target.checked })}
+                                />
+                                <span>入错题</span>
+                              </label>
+                              <label className="capture-num-wrap" onClick={(e) => e.stopPropagation()}>
+                                <span className="muted">第</span>
+                                <input
+                                  className="capture-num-input"
+                                  value={it.number}
+                                  aria-label="题号"
+                                  onChange={(e) => updateItem(it.id, { number: e.target.value })}
+                                />
+                                <span className="muted">题</span>
+                              </label>
+                              <span className="pill">{TYPE_LABELS[it.type] || it.type}</span>
+                              {it.subLabel && <span className="small muted">{it.subLabel}</span>}
+                            </div>
+                            <div className="segment" onClick={(e) => e.stopPropagation()}>
+                              <button type="button" className={it.verdict === "correct" ? "on ok-seg" : ""} onClick={() => setVerdict(it, "correct")}>对</button>
+                              <button type="button" className={it.verdict === "wrong" ? "on err-seg" : ""} onClick={() => setVerdict(it, "wrong")}>错</button>
+                              <button type="button" className={it.verdict === "uncertain" ? "on warn-seg" : ""} onClick={() => setVerdict(it, "uncertain")}>存疑</button>
+                            </div>
                           </div>
-                          <div className="segment" onClick={(e) => e.stopPropagation()}>
-                            <button type="button" className={it.verdict === "correct" ? "on ok-seg" : ""} onClick={() => setVerdict(it, "correct")}>对</button>
-                            <button type="button" className={it.verdict === "wrong" ? "on err-seg" : ""} onClick={() => setVerdict(it, "wrong")}>错</button>
-                            <button type="button" className={it.verdict === "uncertain" ? "on warn-seg" : ""} onClick={() => setVerdict(it, "uncertain")}>存疑</button>
-                          </div>
-                        </div>
 
-                        {pending && (
-                          <div className="capture-pending-banner" onClick={(e) => e.stopPropagation()}>
-                            <strong>待确认：</strong>建议先点「错」/「对」或直接改选下面正确答案。
-                            {it.candidates.length > 0 && (
-                              <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                                {it.candidates.slice(0, 4).map((c) => (
-                                  <button key={c} type="button" className="pick-chip" onClick={() => applyCandidate(it, c)}>
-                                    采用 {c}
-                                  </button>
-                                ))}
+                          {pending && (
+                            <div className="capture-pending-banner" onClick={(e) => e.stopPropagation()}>
+                              <strong>待确认：</strong>请选择「对 / 错」，或修改正确答案。
+                              {it.candidates.length > 0 && (
+                                <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                                  {it.candidates.slice(0, 4).map((c) => (
+                                    <button key={c} type="button" className="pick-chip" onClick={() => applyCandidate(it, c)}>
+                                      采用 {c}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          <div className={`capture-item-body${hasCrop ? " has-crop" : ""}`}>
+                            {hasCrop && file && (
+                              <div className="capture-item-aside" onClick={(e) => e.stopPropagation()}>
+                                <CroppedFigure
+                                  sourceUrl={file.url}
+                                  bbox={it.bbox}
+                                  label="点击放大核对原图与笔迹"
+                                  maxHeight={210}
+                                  className="capture-item-crop"
+                                />
                               </div>
                             )}
+                            <div className="capture-item-main">
+                              <label className="field capture-field-label" onClick={(e) => e.stopPropagation()}>
+                                <span>题干</span>
+                                <textarea rows={2} value={it.stem} onChange={(e) => updateItem(it.id, { stem: e.target.value })} />
+                              </label>
+
+                              {it.options.length > 0 && (
+                                <div className="capture-options-box" onClick={(e) => e.stopPropagation()}>
+                                  {it.options.map((o) => {
+                                    const on = (it.referenceAnswer || "").toUpperCase() === o.label.toUpperCase();
+                                    return (
+                                      <button
+                                        type="button"
+                                        key={o.label}
+                                        className={`capture-opt-chip ${on ? "is-answer" : ""}`}
+                                        title="点击设为正确答案"
+                                        onClick={() => updateItem(it.id, { referenceAnswer: o.label, referenceSource: "manual" })}
+                                      >
+                                        <strong>{o.label}.</strong> {o.text}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              <div className="capture-answer-grid" onClick={(e) => e.stopPropagation()}>
+                                <label className="field capture-field-label">
+                                  <span>我的原答（黑笔）</span>
+                                  <input
+                                    value={it.myAnswer ?? ""}
+                                    placeholder="未辨认"
+                                    onChange={(e) => updateItem(it.id, { myAnswer: e.target.value || null })}
+                                  />
+                                </label>
+                                <label className="field capture-field-label">
+                                  <span>参考答案{it.referenceSource === "red_letter" ? "（红字母）" : ""}</span>
+                                  <input
+                                    value={it.referenceAnswer ?? ""}
+                                    onChange={(e) => updateItem(it.id, { referenceAnswer: e.target.value || null, referenceSource: "manual" })}
+                                  />
+                                </label>
+                                <label className="field capture-field-label">
+                                  <span>答案来源</span>
+                                  <select
+                                    value={it.referenceSource}
+                                    onChange={(e) => updateItem(it.id, { referenceSource: e.target.value })}
+                                  >
+                                    {Object.entries(REF_SOURCE_LABELS).map(([k, label]) => (
+                                      <option key={k} value={k}>{label}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+
+                              {(it.verdictBasis || (it.aiAnswer && it.referenceAnswer && it.aiAnswer !== it.referenceAnswer)) && (
+                                <div className="capture-basis-note">
+                                  {it.verdictBasis}
+                                  {it.aiAnswer && it.referenceAnswer && it.aiAnswer !== it.referenceAnswer && (
+                                    <span> · AI 独立解答为 <button type="button" className="link-inline" onClick={(e) => { e.stopPropagation(); updateItem(it.id, { referenceAnswer: it.aiAnswer, referenceSource: "manual" }); }}>{it.aiAnswer}</button></span>
+                                  )}
+                                </div>
+                              )}
+
+                              {it.redNotes.length > 0 && (
+                                <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                                  {it.redNotes.map((n, idx) => (
+                                    <span key={idx} className="pill capture-red-note-pill">红笔笔记：{n}</span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        )}
 
-                        {file && it.bbox.length === 4 && (
-                          <CroppedFigure
-                            sourceUrl={file.url}
-                            bbox={it.bbox}
-                            label={`第 ${it.number} 题原图局部（含手写/红笔，点击放大核对）`}
-                            maxHeight={165}
-                            className="capture-item-crop"
-                          />
-                        )}
-
-                        <label className="field capture-field-label" onClick={(e) => e.stopPropagation()}>
-                          <span>题干</span>
-                          <textarea rows={2} value={it.stem} onChange={(e) => updateItem(it.id, { stem: e.target.value })} />
-                        </label>
-
-                        {it.options.length > 0 && (
-                          <div className="capture-options-box" onClick={(e) => e.stopPropagation()}>
-                            {it.options.map((o) => {
-                              const on = (it.referenceAnswer || "").toUpperCase() === o.label.toUpperCase();
-                              return (
-                                <button
-                                  type="button"
-                                  key={o.label}
-                                  className={`capture-opt-chip ${on ? "is-answer" : ""}`}
-                                  title="点击设为正确答案"
-                                  onClick={() => updateItem(it.id, { referenceAnswer: o.label, referenceSource: "manual" })}
-                                >
-                                  <strong>{o.label}.</strong> {o.text}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        <div className="capture-answer-grid" onClick={(e) => e.stopPropagation()}>
-                          <label className="field capture-field-label">
-                            <span>我的原答（黑笔）</span>
-                            <input
-                             
-                              value={it.myAnswer ?? ""}
-                              placeholder="未辨认"
-                              onChange={(e) => updateItem(it.id, { myAnswer: e.target.value || null })}
-                            />
-                          </label>
-                          <label className="field capture-field-label">
-                            <span>参考答案{it.referenceSource === "red_letter" ? "（红字母）" : ""}</span>
-                            <input
-                             
-                              value={it.referenceAnswer ?? ""}
-                              onChange={(e) => updateItem(it.id, { referenceAnswer: e.target.value || null, referenceSource: "manual" })}
-                            />
-                          </label>
-                          <label className="field capture-field-label">
-                            <span>答案来源</span>
-                            <select
-                             
-                              value={it.referenceSource}
-                              onChange={(e) => updateItem(it.id, { referenceSource: e.target.value })}
-                            >
-                              {Object.entries(REF_SOURCE_LABELS).map(([k, label]) => (
-                                <option key={k} value={k}>{label}</option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-
-                        <div className="small muted" style={{ marginTop: 6 }}>
-                          {it.verdictBasis}
-                          {it.aiAnswer && it.referenceAnswer && it.aiAnswer !== it.referenceAnswer && (
-                            <span> · AI 独立解答为 <button type="button" className="link-inline" onClick={(e) => { e.stopPropagation(); updateItem(it.id, { referenceAnswer: it.aiAnswer, referenceSource: "manual" }); }}>{it.aiAnswer}</button></span>
+                          {mat && (
+                            <details className="capture-material-details" onClick={(e) => e.stopPropagation()}>
+                              <summary className="small muted">查看共用材料（{mat.numbers.join("、") || "同组题"} 题共用）与配图</summary>
+                              <p className="small" style={{ whiteSpace: "pre-wrap" }}>{mat.text}</p>
+                              <div className="question-figures">
+                                {mat.figures.map((f, idx) => {
+                                  const mf = capture.files[f.sourceIndex] || file;
+                                  return mf ? <CroppedFigure key={idx} sourceUrl={mf.url} bbox={f.bbox} label={f.label} maxHeight={220} /> : null;
+                                })}
+                              </div>
+                            </details>
                           )}
                         </div>
-
-                        {it.redNotes.length > 0 && (
-                          <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
-                            {it.redNotes.map((n, idx) => (
-                              <span key={idx} className="pill capture-red-note-pill">红笔笔记：{n}</span>
-                            ))}
-                          </div>
-                        )}
-
-                        {mat && (
-                          <details className="capture-material-details" onClick={(e) => e.stopPropagation()}>
-                            <summary className="small muted">查看共用材料（{mat.numbers.join("、") || "同组题"} 题共用）与配图</summary>
-                            <p className="small" style={{ whiteSpace: "pre-wrap" }}>{mat.text}</p>
-                            <div className="question-figures">
-                              {mat.figures.map((f, idx) => {
-                                const mf = capture.files[f.sourceIndex] || file;
-                                return mf ? <CroppedFigure key={idx} sourceUrl={mf.url} bbox={f.bbox} label={f.label} maxHeight={220} /> : null;
-                              })}
-                            </div>
-                          </details>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </>
@@ -954,7 +1067,7 @@ export function PhotoCaptureLauncher({
             <div className="photo-stage-empty">
               <IconCamera width={30} height={30} />
               <div>还没有照片。点下方「拍一张」拍第一页，拍完确认后会回到本面板，可接着拍第 2、3 张。</div>
-              <div className="small muted">如果只想从相册多选，也可以直接点「从相册添加」一次选多张。</div>
+              <div className="small muted">也可以点「从相册添加」一次选择多张。</div>
             </div>
           ) : (
             <div className="photo-stage-grid">

@@ -9,6 +9,7 @@ import { decrypt } from "./crypto.js";
 import { imageSize } from "./extract.js";
 import { resolveUpstream } from "./gateway.js";
 import { normalizeTimePlan } from "./time-plan.js";
+import { applyCompositionBudgets, compositionSpec, examCompositionKind } from "./composition.js";
 
 /**
  * 拍照作业 / 导学案 / 试卷（含手写答案与红笔批改）识别引擎。
@@ -1215,9 +1216,13 @@ export function commitPhotoCapture(
       now,
     );
 
-    const timeWeights = questionsToInsert.map((q) => (q.type === "essay" ? 12 : q.type === "fill" ? 6 : 5));
+    const timeWeights = questionsToInsert.map((q) => {
+      const kind = examCompositionKind(q, subject);
+      if (kind) return compositionSpec(kind, q).targetTimeSec / 60;
+      return q.type === "essay" ? 12 : q.type === "fill" ? 6 : 5;
+    });
     const plannedSec = printedTimeLimit && printedTimeLimit * 60 >= questionsToInsert.length * 10
-      ? normalizeTimePlan(timeWeights, printedTimeLimit * 60)
+      ? applyCompositionBudgets(questionsToInsert, normalizeTimePlan(timeWeights, printedTimeLimit * 60), printedTimeLimit * 60, subject)
       : questionsToInsert.map(() => null);
 
     questionsToInsert.forEach((it, idx) => {

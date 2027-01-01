@@ -423,7 +423,7 @@ ${levelInstruction}
 
 批注建议（可选辅助，不是回答的前置条件）：当前题目的 questionId 已在上方“当前题目 questionId”中给出，调用 add_annotation 时直接填入即可，不要调用 list_papers/get_paper 去查找编号。可以调用一次 add_annotation 用 kind="highlight" 高亮题干或选项中的关键词句（data: {"text": "原文中连续的词句", "target": "stem 或 options 或 all"}），或在学生圈划处附近用 kind="ink" 圈划重点（珊瑚色，data: {"shape": "ellipse", "x": 0..1, "y": 0..1, "w": 0..1, "h": 0..1}），注意不要和学生已有的批注重复。批注失败时直接忽略，务必给出完整的文字提示，不要反复重试工具。
 
-回答格式：请使用清晰的 Markdown（小标题、加粗、列表、步骤等）组织回复。
+回答格式：默认用简短自然段直接回答；只有分步推导或多对象对比时才用列表，少用标题和加粗。
 
 ${historyText ? `之前的对话：\n${historyText}\n\n` : ""}${question}`;
     await streamRun(reply, u, thread, prompt, undefined, id, body.message?.trim() || `给我第 ${level} 级提示`);
@@ -459,14 +459,14 @@ ${historyText ? `之前的对话：\n${historyText}\n\n` : ""}${question}`;
     const ctxText = buildQuestionContext(q, { includeAnswer: true, annotations, lastResponse });
     const question = body.message?.trim()
       ? `学生追问：${body.message.trim()}`
-      : "学生已经提交作答。请解析这道题：先说明正确答案为什么对、其他选项/常见错误为什么不对或易错点在哪里，再总结涉及的知识点。如果学生做错了，针对他的答案具体指出错在哪一步。";
+      : "学生已经提交作答。请解析这道题：先给结论与关键依据，再结合学生的作答指出具体问题；按题目特点取舍内容，不必覆盖所有选项或另附知识点总结。";
     const prompt = `你是 DetExam 的学习助手 Blora。学生已经提交作答，现在请你讲解这道题并回答追问。
 
 ${ctxText}
 
 批注建议（可选辅助，不是讲解的前置条件）：questionId 用上方给出的“当前题目 questionId”直接填入（不要查列表找编号），可用一次 add_annotation 高亮讲解关键句（kind="highlight"，暖金色）或圈划重点（kind="ink"，珊瑚色），必要时附 1 条简短 kind="note" 批注。若工具调用失败直接忽略，确保正文讲解完整。直接在正文第一句切入讲解，不要输出“我先定位/查看”等过程说明。
 
-回答格式：请使用清晰的 Markdown（小标题、加粗、列表、步骤、公式等）组织回复。
+回答格式：默认用简短自然段直接回答；只有分步推导或多对象对比时才用列表，少用标题和加粗。
 
 ${historyText ? `\n之前的对话：\n${historyText}\n` : ""}\n${question}`;
     await streamRun(reply, u, thread, prompt, undefined, id, body.message?.trim() || "请解析这道题");

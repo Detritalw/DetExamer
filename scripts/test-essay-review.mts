@@ -296,7 +296,7 @@ registerEssayRoutes(app, { db, config });
 registerMistakeRoutes(app, {
   db, config,
   agents: {
-    run: async () => ({ text: "{}", structured: { overview: "", focusPoints: [], errorPatterns: [], studyPlan: [], encouragement: "" } }),
+    run: async () => ({ text: "{}", structured: { overview: "", focusPoints: [], errorPatterns: [], studyPlan: [] } }),
   } as never,
 });
 registerPaperRoutes(app, { db, config, agents: { run: async () => ({ text: "", structured: undefined }), getPendingQuestion: () => null } as never });

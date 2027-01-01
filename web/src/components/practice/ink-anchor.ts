@@ -128,6 +128,19 @@ export function computeInkAnchors(root: HTMLElement | null, svgPath: string): In
   const pad = 96;
   const bbox = { left: minX - pad, top: minY - pad, right: maxX + pad, bottom: maxY + pad };
 
+  // Only strokes that actually touch the material body may anchor to it (code 999).
+  // Otherwise a stroke drawn outside the material (header, blank space next to a short stem)
+  // can pick the nearest material character and later get clipped away with material ink.
+  const materialEl = root.querySelector<HTMLElement>(".q-material-body");
+  const materialRect = materialEl ? materialEl.getBoundingClientRect() : null;
+  const touchesMaterial = Boolean(
+    materialRect && materialRect.width && materialRect.height &&
+    ptsClient.some((p) =>
+      p.x >= materialRect.left - 2 && p.x <= materialRect.right + 2 &&
+      p.y >= materialRect.top - 2 && p.y <= materialRect.bottom + 2,
+    ),
+  );
+
   // Choose ONE primary character near the stroke centroid (prefer chars inside/under the stroke bbox).
   let bestChar: { code: number; charIndex: number; left: number; top: number } | null = null;
   let bestDist = Infinity;
@@ -136,6 +149,8 @@ export function computeInkAnchors(root: HTMLElement | null, svgPath: string): In
   let budget = 6000;
   for (const b of blocks) {
     if (!b.container) continue;
+    if (b.code === 999 && !touchesMaterial) continue;
+    if (b.code !== 999 && touchesMaterial) continue;
     const br = b.container.getBoundingClientRect();
     if (!br.width && !br.height) continue;
     if (br.left > bbox.right || br.left + br.width < bbox.left || br.top > bbox.bottom || br.top + br.height < bbox.top) continue;

@@ -628,6 +628,19 @@ const MIGRATIONS: { name: string; sql: string; run?: (db: DB) => void }[] = [
       `);
     },
   },
+  {
+    name: "0022_exam_composition",
+    sql: "",
+    run: (db) => {
+      const cols = (table: string) =>
+        new Set((db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name));
+      const responseCols = cols("responses");
+      if (!responseCols.has("score_earned")) db.exec("ALTER TABLE responses ADD COLUMN score_earned REAL");
+      if (!responseCols.has("score_max")) db.exec("ALTER TABLE responses ADD COLUMN score_max REAL");
+      const questionCols = cols("questions");
+      if (!questionCols.has("composition_kind")) db.exec("ALTER TABLE questions ADD COLUMN composition_kind TEXT");
+    },
+  },
 ];
 
 /**

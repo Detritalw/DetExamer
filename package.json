@@ -24,7 +24,9 @@
     "test:capture": "tsx scripts/test-photo-capture.mts",
     "test:time": "tsx scripts/test-exam-time-plan.mts",
     "test:essay": "tsx scripts/test-essay-review.mts",
-    "test:update": "tsx scripts/test-updater.mts"
+    "test:update": "tsx scripts/test-updater.mts",
+    "test:crewrouter": "tsx scripts/test-crewrouter-refresh.mts",
+    "test:composition": "tsx scripts/test-exam-composition.mts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

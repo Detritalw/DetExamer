@@ -256,8 +256,8 @@ function buildFallbackReport(db: DB, userId: string, g: Gathered): AnalysisRepor
   }
   const masteryLabel: MasteryLabel = accuracy >= 90 ? "excellent" : accuracy >= 75 ? "good" : accuracy >= 55 ? "fair" : "weak";
   return {
-    verdict: masteryLabel === "excellent" ? "掌握扎实，保持节奏" : masteryLabel === "good" ? "基础不错，继续巩固薄弱点" : masteryLabel === "fair" ? "基础在建立，优先补薄弱知识点" : "基础偏弱，先系统补齐错题与薄弱点",
-    overview: `累计作答 ${t.answered} 次，正确 ${t.correct} 次，正确率 ${accuracy}%。${focus[0] ? `当前最需要关注的是「${focus[0].knowledgePoint}」（掌握度 ${focus[0].mastery}%）。` : "继续积累作答数据，Blora 会给出更准确的评估。"}`,
+    verdict: masteryLabel === "excellent" ? "掌握扎实" : masteryLabel === "good" ? "基础较好，优先补薄弱点" : masteryLabel === "fair" ? "基础在建立，先补薄弱知识点" : "基础偏弱，先补错题与薄弱点",
+    overview: `累计作答 ${t.answered} 次，正确 ${t.correct} 次，正确率 ${accuracy}%。${focus[0] ? `当前最需要关注的是「${focus[0].knowledgePoint}」（掌握度 ${focus[0].mastery}%）。` : "继续积累作答记录。"}`,
     masteryLabel,
     focusPoints: focus,
     strengths,
@@ -378,12 +378,12 @@ ${kpLines || "- 暂无带知识点的作答数据"}
 要求：
 1. verdict：一句不超过 24 字的总体判断（如“基础尚可，优先补论述类文本阅读”），直接、具体。
 2. masteryLabel：excellent / good / fair / weak / starter 之一，综合正确率、掌握度和作答量评估。
-3. overview：2–3 句总体评估，指出做得好的地方与最关键的问题，必须基于数据，不要编造。
+3. overview：2–3 句总体评估，只写有数据支撑的结论，不要编造。
 4. focusPoints：2–4 个最该优先攻克的知识点，每项包含 knowledgePoint、mastery（0–100 整数，根据掌握度）、priority（high/medium/low）、advice（具体怎么补，1–2 句）。只用上面出现的知识点。
-5. strengths：0–3 个相对掌握较好的知识点，每项包含 knowledgePoint、evidence（引用数据说明）。
+5. strengths：0–3 个相对掌握较好的知识点，每项包含 knowledgePoint、evidence（引用数据说明）；没有明显优势时给空数组，不要强行表扬。
 6. risks：0–3 条需要提醒的风险（如“判断过于自信”“计算失误偏多”“复习到期积压”），每项包含 label、detail；没有就给空数组。
 7. nextActions：3–4 个接下来可直接执行的行动，按优先级排序；每项包含 title、detail、kind（review 复习到期 / practice 知识点练习 / error_fix 错题订正 / plan 查看今日计划）、knowledgePoint（可为 null，practice 尽量填一个上面对应的知识点）。要具体可执行，不要泛泛而谈。
-8. 全部使用中文，语气直接、真诚。只输出符合 JSON Schema 的结构。如果可用工具里有 structured_output，请调用它提交；否则直接输出一个 JSON 对象，不要输出其他内容。`;
+8. 全部使用中文，措辞平实。只输出符合 JSON Schema 的结构。如果可用工具里有 structured_output，请调用它提交；否则直接输出一个 JSON 对象，不要输出其他内容。`;
 
   let raw: unknown = null;
   try {

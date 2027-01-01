@@ -26,7 +26,6 @@ interface MistakeReport {
   focusPoints: { knowledgePoint: string; mistakeCount: number; advice: string }[];
   errorPatterns: { type: string; label: string; count: number; advice: string }[];
   studyPlan: string[];
-  encouragement: string;
 }
 
 type Consolidation = "needs_work" | "improving" | "consolidated";
@@ -553,7 +552,7 @@ export function MistakesPage() {
                           <strong>{f.knowledgePoint}</strong>
                           <span className="pill warn">{f.mistakeCount} 道</span>
                         </div>
-                        <p className="small muted" style={{ marginTop: 2 }}>{f.advice}</p>
+                        {f.advice && <p className="small muted" style={{ marginTop: 2 }}>{f.advice}</p>}
                       </div>
                     </div>
                   ))}
@@ -570,10 +569,8 @@ export function MistakesPage() {
             </section>
           )}
 
-          {!report && (
-            <p className="small muted" style={{ margin: "0 2px 14px" }}>
-              {counts.pending > 0 || organizing ? "Blora 正在整理错题评估，不影响直接重做。" : "错题已按最近出错时间排序。"}
-            </p>
+          {!report && (counts.pending > 0 || organizing) && (
+            <p className="small muted" style={{ margin: "0 2px 14px" }}>正在评估错题…</p>
           )}
 
           <div className="mistake-toolbar">

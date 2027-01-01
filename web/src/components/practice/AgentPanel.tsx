@@ -218,10 +218,10 @@ export function AgentPanel({
         {messages.length === 0 && (
           <div className="muted small" style={{ padding: "16px 4px" }}>
             {canExplain
-              ? "直接提问，例如：为什么选 B？我哪一步错了？"
+              ? "例如：为什么选 B？我哪一步错了？"
               : disableExplain
-                ? "考试进行中，可以先要分级提示；交卷后看完整解析。"
-                : "卡住了就点下面的按钮要提示，也可以直接描述你的疑惑。"}
+                ? "考试进行中可请求分级提示，交卷后查看完整解析。"
+                : "可以请求分级提示，或直接描述你的疑问。"}
           </div>
         )}
         {messages.map((m, i) =>

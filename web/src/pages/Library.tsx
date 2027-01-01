@@ -10,6 +10,8 @@ import { ParseActivity } from "../components/ParseActivity";
 import { IconAdd, IconPlay, IconTrash, IconUpload } from "../icons";
 import { ImportBatchPanel, type ImportBatchSummary } from "../components/ImportBatchPanel";
 import { CaptureReview, PhotoCaptureLauncher, type CaptureSummary } from "../components/CaptureReview";
+import { BloraNarrowSheet } from "../components/BloraSheet";
+import { useIsNarrow } from "../layout";
 import { buildDirectGroups, collectDroppedFiles, isClientNoise, type UploadCandidate, type UploadMode, type UploadedBrief } from "../upload-helpers";
 
 interface PaperItem {
@@ -43,10 +45,10 @@ function tabOf(p: PaperItem): Exclude<TabKey, "all"> | null {
 }
 
 const UPLOAD_MODE_OPTIONS: Array<{ value: UploadMode; label: string; hint: string }> = [
-  { value: "auto", label: "自动导入（推荐）", hint: "Blora 自动分好试卷并直接解析，完成后即可做题。" },
-  { value: "smart", label: "先确认分组再解析", hint: "先预览 Blora 的分组结果，手动确认后再解析。" },
+  { value: "auto", label: "自动导入（推荐）", hint: "自动分组并直接解析。" },
+  { value: "smart", label: "先确认分组再解析", hint: "预览分组结果，确认后再解析。" },
   { value: "merge", label: "全部合并成一份试卷", hint: "适合题目卷和答案卷分开成两个文件的情况。" },
-  { value: "separate", label: "每个文件各建一份", hint: "跳过 AI 分组，每个文件直接作为一套试卷解析。" },
+  { value: "separate", label: "每个文件各建一份", hint: "每个文件单独解析为一套试卷。" },
 ];
 
 export function LibraryPage() {
@@ -61,6 +63,7 @@ export function LibraryPage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [bloraOpen, setBloraOpen] = useState(false);
+  const narrow = useIsNarrow();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -202,15 +205,15 @@ export function LibraryPage() {
         if (r.confirmedGroupIds.length === 0) {
           setError(r.errors?.[0]?.error || "没有成功提交解析的分组");
         } else {
-          setNotice(`已开始解析 ${r.confirmedGroupIds.length} 份试卷，解析完成后可直接开始做题。`);
+          setNotice(`已开始解析 ${r.confirmedGroupIds.length} 份试卷。`);
         }
       } else {
         setActiveBatchId(batchId);
         setUploadOpen(false);
         await api(`/api/import-batches/${batchId}/assess`, { method: "POST" });
         setNotice(uploadMode === "auto"
-          ? "文件已上传，Blora 正在自动分组并解析，完成后即可直接做题。"
-          : "文件已上传，Blora 正在评估分组，请在上方批次卡片中确认。");
+          ? "文件已上传，正在自动分组并解析。"
+          : "文件已上传，请在上方批次卡片中确认分组。");
       }
 
       if (uploadErrors.length > 0) {
@@ -331,7 +334,7 @@ export function LibraryPage() {
         </div>
       </div>
 
-      <div className={`lib-shell${bloraOpen ? " with-blora" : ""}`}>
+      <div className={`lib-shell${bloraOpen && !narrow ? " with-blora" : ""}`}>
         <div className="lib-main">
           {error && <div className="notice err" style={{ marginBottom: 12 }}>{error}</div>}
           {notice && <div className="notice" style={{ marginBottom: 12 }}>{notice}</div>}
@@ -500,7 +503,7 @@ export function LibraryPage() {
           ) : papers.length === 0 ? (
             <div className="card" style={{ textAlign: "center", padding: "36px 24px" }}>
               <h3>还没有试卷</h3>
-              <p className="small muted" style={{ marginTop: 6 }}>把上面的试卷文件拖进来，解析完成后直接开始做题。</p>
+              <p className="small muted" style={{ marginTop: 6 }}>拖入试卷文件，解析完成后即可开始做题。</p>
             </div>
           ) : visible.length === 0 ? (
             <div className="card" style={{ textAlign: "center", padding: "30px 24px" }}>
@@ -561,17 +564,14 @@ export function LibraryPage() {
           )}
         </div>
 
-        {bloraOpen && (
-          <aside className="lib-blora">
-            <BloraPanel
-              scope="library"
-              contextTitle="试卷库"
-              onClose={() => setBloraOpen(false)}
-              onRefreshData={() => load()}
-              style={{ height: "calc(100vh - 100px)", position: "sticky", top: 12 }}
-            />
-          </aside>
-        )}
+        <BloraNarrowSheet narrow={narrow} open={bloraOpen} onClose={() => setBloraOpen(false)} className="lib-blora">
+          <BloraPanel
+            scope="library"
+            contextTitle="试卷库"
+            onClose={() => setBloraOpen(false)}
+            onRefreshData={() => load()}
+          />
+        </BloraNarrowSheet>
       </div>
     </>
   );
